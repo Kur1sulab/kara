@@ -3,6 +3,27 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 输出格式或数据库结构不兼容才走 major。
 
+## 1.13.0 — 2026-11-24
+
+### 新增 · 链路四件套（回连 / 凭据 / 越权·业务逻辑 / CVE 验证）
+
+扫描器只能报「可能」；这四条把线索推成「可复现」。请求全部经引擎 `replay`，Python 侧仍然零出站。
+
+| 命令 | 干什么 | 判定词 |
+|---|---|---|
+| `kara oob start/hits` | 本地回连：HTTP + DNS 双监听，只收不发；令牌归集；53/5353 被占时**只降级不崩** | 有没有回连 |
+| `kara auth` | 一组凭据打登录口（form/json/basic），看会话与拒绝文案 | success / denied / ambiguous |
+| `kara authz idor` | 同一凭据下把自己的 id 换邻近 id 做差分 | exposed(L2) / not_vulnerable / inconclusive |
+| `kara authz logic` | 异常取值（负数/零/超大/小数/非数字）看服务端真校验没有 | accepted(L2) / validated |
+| `kara cveverify` | 把 rules.json 的 `verify` 步骤真打出去 | 成立 L2 / 不成立 / 被拒 / 判不了 |
+
+判定的三条硬规矩写进代码：①只看状态码不算数，要状态 + 正文指纹 + 拒绝文案三看；
+②**判不了就写判不了**，不拿「没报错」当成立；③越权只做同一账号的邻近 id 差分，不拖库，命中一律 L2 待人复核。
+
+实测（`tests/test_chain_live.py`，9 条活体用例全过）：靶子上 OOB 收到 HTTP 与 DNS 回连、正确口令拿到会话、
+错误口令判 denied、脆弱接口判 exposed 且 L2 带外来数据片段、安全接口判 not_vulnerable、
+负数金额判 accepted、CVE-2021-41773 判成立 L2、版本不在区间时一条规则都不挑。
+
 ## 1.12.0 — 2026-11-23
 
 ### 新增 · 结构化标识符检测（`identifier`）

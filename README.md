@@ -118,6 +118,32 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o ../build/sweep-win64.exe 
 
 Windows：下 Releases 的 `kara-*-win64.zip`，解压双击 `kara.bat`（命令行，参数直接接在后面）。
 
+## 链路四件套（v1.13.0）
+
+扫描只负责「找到线索」，这四条负责「把线索变成证据」。请求全部经引擎 `replay`，
+Python 侧零出站；判定只出三档，**判不了就写判不了**。
+
+| 命令 | 作用 | 判定词 |
+|---|---|---|
+| `kara oob start` / `hits` | 本地回连：HTTP + DNS 双监听，只收不发；令牌归集；53/5353 被占只降级不崩 | 有没有回连 |
+| `kara auth --url` | 一组凭据打登录口（form/json/basic），`--save` 存会话 | success / denied / ambiguous |
+| `kara authz idor` | 同一会话下邻近 id 差分（不拖库） | exposed(L2) / not_vulnerable / inconclusive |
+| `kara authz logic` | 异常取值（负数/零/超大/小数/非数字）看服务端真校验没有 | accepted(L2) / validated |
+| `kara cveverify` | 执行 `rules.json` 里的 verify 步骤，把 L1 推到 L2 | 成立 L2 / 不成立 / 被拒 / 判不了 |
+
+一条链跑下来：
+
+```bash
+kara oob start --http-port 8899 --dns-port 5354        # 先开回连，记下令牌
+kara auth  --url http://t/login --user u --pass p --save s1
+kara authz --url 'http://t/api/order?id={v}' --session s1 --own 1 --ids 2,3
+kara authz logic --url http://t/api/pay --body 'amount={v}'
+kara cveverify --url http://t --product apache_httpd --version 2.4.49
+```
+
+判定的三条硬规矩（写在 `vc/chain.py` 里）：状态码 + 正文指纹 + 拒绝文案**三看**才敢下结论；
+被 403/401 拦下写「被拒」而不是「不存在」；越权命中一律 L2，等人工复核证据。
+
 ## 边界
 
 - 无服务、无端口、无鉴权面：只有一个进程在跑命令。

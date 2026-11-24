@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import paths as kpaths
 from . import scans as sc
+from . import cli_chain
 
 POC_DIR = os.path.join(sc.PKG_ROOT, "pocs")
 REPORT_DIR = os.path.expanduser("~/.kara/reports")
@@ -637,3 +638,6 @@ def add_subparsers(sub: Any) -> None:
     p.add_argument("--candidates", action="store_true",
                    help="连未通过校验的候选一起列（默认不输出，precision 口径不变）")
     p.set_defaults(func=cmd_identifier)
+
+    # 链路四件套：回连 / 凭据 / 越权·业务逻辑 / CVE 验证
+    cli_chain.add_subparsers(sub)
