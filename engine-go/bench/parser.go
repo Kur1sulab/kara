@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	reportWithName = regexp.MustCompile(`(?i)^Nmap scan report for\s+(.+?)\s+\(([^)]+)\)\s*$`)
-	reportWithIP   = regexp.MustCompile(`(?i)^Nmap scan report for\s+([^\s]+)\s*$`)
+	reportWithName = regexp.MustCompile(`(?i)^Nmap(?:\s+\S+)?\s+scan report for\s+(.+?)\s+\(([^)]+)\)\s*$`)
+	reportWithIP   = regexp.MustCompile(`(?i)^Nmap(?:\s+\S+)?\s+scan report for\s+([^\s]+)\s*$`)
 	portLine       = regexp.MustCompile(`^\s*([0-9]+)\/([^\s]+)\s+([^\s]+)\s+([^\s]+)(?:\s+(.*))?$`)
 )
 
@@ -53,7 +53,10 @@ func Import(paths []string) (*Package, error) {
 		for i, raw := range splitTextLines(in.Content) {
 			lineNo := i + 1
 			id := fmt.Sprintf("line-%04d", len(pkg.Lines)+1)
-			ref := RawLine{ID: id, File: in.File, Line: lineNo, Raw: raw, SHA: in.SHA}
+			// LineRef.File names the archived source. StoredName is unique when
+			// two inputs share a basename; InputFile.File still keeps the original
+			// basename for the inbox view.
+			ref := RawLine{ID: id, File: in.StoredName, Line: lineNo, Raw: raw, SHA: in.SHA}
 			pkg.Lines = append(pkg.Lines, ref)
 			trimmed := strings.TrimSpace(raw)
 			if ip, name, ok := parseReport(trimmed); ok {
@@ -150,6 +153,10 @@ func splitTextLines(data []byte) []string {
 }
 
 func parseReport(line string) (ip, name string, ok bool) {
+	// Standard nmap text prefixes the report header with the comment marker
+	// "#" (for example, "# Nmap 7.94 scan report for 10.0.0.1"). Keep the
+	// original line in RawLine; only normalize the parser's working copy.
+	line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "#"))
 	if m := reportWithName.FindStringSubmatch(line); len(m) == 3 {
 		candidate := strings.TrimSpace(m[2])
 		if net.ParseIP(candidate) == nil {

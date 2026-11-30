@@ -52,6 +52,26 @@ func TestImportNmapPreservesLinesAndBuildsClaims(t *testing.T) {
 	}
 }
 
+func TestImportNmapAcceptsCommentedReportHeader(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "standard-nmap.txt")
+	text := "# Nmap 7.94 scan report for 10.20.8.14\nHost is up.\nPORT     STATE SERVICE\n8443/tcp open  https\n"
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	pkg, err := Import([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.Hosts) != 1 || pkg.Hosts[0].IP != "10.20.8.14" {
+		t.Fatalf("hosts = %+v", pkg.Hosts)
+	}
+	if len(pkg.Claims) != 1 || pkg.Claims[0].HostIP != "10.20.8.14" || pkg.Claims[0].Port != 8443 {
+		t.Fatalf("claims = %+v", pkg.Claims)
+	}
+}
+
 func TestRenderDossierLinksEveryClaimToRawLines(t *testing.T) {
 	pkg := &Package{
 		Lines:  []RawLine{{ID: "line-1", File: "scan.txt", Line: 4, Raw: "443/tcp open https", SHA: "abc"}},
@@ -82,5 +102,44 @@ func TestAddRulingRequiresSignedHumanDecision(t *testing.T) {
 	}
 	if err := AddRuling(pkg, Ruling{ClaimID: "claim-1", Choice: "采信左"}); err == nil {
 		t.Fatal("unsigned ruling unexpectedly accepted")
+	}
+}
+
+func TestImportDisambiguatesDuplicateBasenames(t *testing.T) {
+	dir := t.TempDir()
+	leftDir := filepath.Join(dir, "left")
+	rightDir := filepath.Join(dir, "right")
+	if err := os.MkdirAll(leftDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(rightDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	left := filepath.Join(leftDir, "scan.txt")
+	right := filepath.Join(rightDir, "scan.txt")
+	for _, item := range []struct {
+		path string
+		text string
+	}{
+		{left, "Nmap scan report for 10.0.0.1\n80/tcp open http\n"},
+		{right, "Nmap scan report for 10.0.0.2\n443/tcp open https\n"},
+	} {
+		if err := os.WriteFile(item.path, []byte(item.text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	pkg, err := Import([]string{left, right})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.Inputs) != 2 || pkg.Inputs[0].StoredName == pkg.Inputs[1].StoredName {
+		t.Fatalf("stored names are not unique: %+v", pkg.Inputs)
+	}
+	if len(pkg.Lines) != 4 || pkg.Lines[0].File == pkg.Lines[2].File {
+		t.Fatalf("raw source labels are ambiguous: %+v", pkg.Lines)
+	}
+	if pkg.Lines[0].File != pkg.Inputs[0].StoredName || pkg.Lines[2].File != pkg.Inputs[1].StoredName {
+		t.Fatalf("raw source labels do not follow archive names: %+v", pkg.Lines)
 	}
 }

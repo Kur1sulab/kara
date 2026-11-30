@@ -212,7 +212,7 @@ func renderInbox(pkg *Package, selectID string) string {
 		if selectID != "" && (selectID == input.File || selectID == input.StoredName) {
 			b.WriteString(fmt.Sprintf("  source: %s\n  原文件: %s\n", input.SourcePath, input.File))
 			for _, line := range pkg.Lines {
-				if line.File == input.File {
+				if line.File == input.StoredName {
 					b.WriteString(fmt.Sprintf("  %04d | %s\n", line.Line, line.Raw))
 				}
 			}
