@@ -55,6 +55,8 @@ const helpText = `sweep — 空境 Kara 的扫描内核（Go 单文件；断网/
                                          # 结构化标识符：身份证 / 银行卡 / 手机号 / 信用代码
                                          # （只报校验位算得通的；候选默认不输出）
   sweep report -t example.com          # 资产档案 + 证据包
+  sweep bench --inbox ./nmap --case ./kara-case --section claims
+                                         # 案件包驱动的本地证据工作台（绝不联网）
   sweep version                        # 版本与构建平台自省（不发请求/不写产物）
   sweep -v | --version                 # 同上，全局形态（等价 version 子命令）
 
@@ -92,6 +94,7 @@ var knownCmds = map[string]bool{
 	"cve":        true, // 离线 CVE 版本匹配
 	"replay":     true, // 单次精确 HTTP 请求 → replay.json（Python 三层复验流水线的传输层）
 	"identifier": true, // 结构化标识符检测（调研总纲 §4 P1：校验位通过才报）
+	"bench":      true, // 案件包证据工作台：纯本地、无网络
 	"version":    true, // 版本自省（Go 侧独有，Python yata.py 无对应子命令）
 }
 
@@ -597,6 +600,9 @@ func dispatch(cmd string, rest []string) int {
 		// 结构化标识符检测：纯本地、零网络，只读文件/stdin，不写产物。
 		// 注意 dispatch 收到的 rest 已经是子命令之后的参数，不能再切一刀。
 		return cmdIdentifier(rest)
+
+	case "bench":
+		return dispatchBench(rest)
 
 	case "help", "-h", "--help":
 		fmt.Print(helpText)
