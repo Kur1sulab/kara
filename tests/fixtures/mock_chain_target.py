@@ -58,7 +58,7 @@ def dns_query(name: str, port: int, host: str = "127.0.0.1") -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "mock-chain"
+    server_version = "Apache/2.4.49"
     dns_port = 5353
 
     def _send(self, code: int, body: str, ctype="text/plain; charset=utf-8", extra=None):
@@ -127,7 +127,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, "root:x:0:0:root:/root:/bin/bash\nbin:x:1:1:bin:/bin:/sbin/nologin\n")
 
         if p == "/":
-            return self._send(200, "mock-chain-target ok")
+            # 故意在首页塞一个独立的 49（旧判据会把它当 SSTI 误报）
+            vals = " ".join(v for vs in q.values() for v in vs)
+            evaled = ""
+            if "1337*7" in vals:
+                evaled = "result=9359;;"          # 真·模板求值
+            elif "7*7" in vals:
+                evaled = "no-eval;;"              # 只回显不执行
+            # 一个校验位合法的身份证（11010519491231002X 是 GB11643 标准样例）
+            body = ("mock-chain-target ok;; 订单号 49;; 客户 11010519491231002X;; "
+                    "手机 13800138000;; " + evaled)
+            return self._send(200, body)
         return self._send(404, "not found")
 
     def do_POST(self):
@@ -184,10 +194,11 @@ class MockChain:
 
 
 if __name__ == "__main__":
+    host = sys.argv[3] if len(sys.argv) > 3 else "127.0.0.1"
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 18099
     dns_port = int(sys.argv[2]) if len(sys.argv) > 2 else 5353
-    m = MockChain(port=port, dns_port=dns_port)
-    print("mock chain target on http://127.0.0.1:%d  dns_port=%d" % (m.port, dns_port))
+    m = MockChain(host=host, port=port, dns_port=dns_port)
+    print("mock chain target on http://%s:%d  dns_port=%d" % (host, m.port, dns_port))
     m.start()
     try:
         import time
