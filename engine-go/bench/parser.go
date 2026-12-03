@@ -72,6 +72,10 @@ func Import(paths []string) (*Package, error) {
 					addHostObservation(pkg, currentIP, currentHost, lineRef(ref))
 					continue
 				}
+				if status := statusFromLine(trimmed); status != "" {
+					updateHostStatus(pkg, currentIP, status, lineRef(ref))
+					continue
+				}
 			}
 			if knownNmapLine(trimmed) || trimmed == "" {
 				continue
@@ -207,6 +211,63 @@ func knownNmapLine(line string) bool {
 		strings.HasPrefix(lower, "nmap scan report for")
 }
 
+func statusFromLine(line string) string {
+	lower := strings.ToLower(strings.TrimSpace(line))
+	switch {
+	case strings.Contains(lower, "host seems down"), strings.Contains(lower, "host is down"), strings.Contains(lower, "unreachable"), strings.Contains(lower, "不可达"):
+		return StatusUnreachable
+	case strings.Contains(lower, "connection refused"), strings.Contains(lower, "refused"), strings.Contains(lower, "被拒"):
+		return StatusRejected
+	case strings.Contains(lower, "timed out"), strings.Contains(lower, "timeout"), strings.Contains(lower, "超时"):
+		return StatusTimeout
+	case strings.Contains(lower, "filtered"), strings.Contains(lower, "未复核"), strings.Contains(lower, "unreviewed"):
+		return StatusUnreviewed
+	default:
+		return ""
+	}
+}
+
+func statusRank(status string) int {
+	switch status {
+	case StatusUnreachable:
+		return 4
+	case StatusTimeout:
+		return 3
+	case StatusRejected:
+		return 2
+	case StatusUnreviewed:
+		return 1
+	case StatusObserved:
+		return 0
+	default:
+		return -1
+	}
+}
+
+func updateHostStatus(pkg *Package, ip, status string, ref LineRef) {
+	for i := range pkg.Hosts {
+		if pkg.Hosts[i].IP != ip {
+			continue
+		}
+		if !containsRef(pkg.Hosts[i].SeenIn, ref) {
+			pkg.Hosts[i].SeenIn = append(pkg.Hosts[i].SeenIn, ref)
+		}
+		if statusRank(status) > statusRank(pkg.Hosts[i].Status) {
+			pkg.Hosts[i].Status = status
+		}
+		return
+	}
+}
+
+func hostStatusFor(pkg *Package, ip string) string {
+	for _, host := range pkg.Hosts {
+		if host.IP == ip && host.Status != "" {
+			return host.Status
+		}
+	}
+	return StatusObserved
+}
+
 func addHostObservation(pkg *Package, ip, name string, ref LineRef) {
 	for i := range pkg.Hosts {
 		if pkg.Hosts[i].IP != ip {
@@ -221,7 +282,7 @@ func addHostObservation(pkg *Package, ip, name string, ref LineRef) {
 		}
 		return
 	}
-	pkg.Hosts = append(pkg.Hosts, Host{IP: ip, Names: nonEmptyNames(name), SeenIn: []LineRef{ref}})
+	pkg.Hosts = append(pkg.Hosts, Host{IP: ip, Names: nonEmptyNames(name), Status: StatusObserved, SeenIn: []LineRef{ref}})
 	sort.Slice(pkg.Hosts, func(i, j int) bool { return pkg.Hosts[i].IP < pkg.Hosts[j].IP })
 }
 
@@ -285,9 +346,73 @@ func buildClaims(pkg *Package, ports []parsedPort) {
 			}
 		}
 		claim.Certainty = certaintyFor(claim.Observations)
+		claim.Status = statusForObservations(claim.Observations, hostStatusFor(pkg, k.ip))
 		claim.Statement = claimStatement(claim)
 		pkg.Claims = append(pkg.Claims, claim)
 	}
+	for _, host := range pkg.Hosts {
+		if host.Status == "" || host.Status == StatusObserved {
+			continue
+		}
+		if hasClaimForHost(pkg.Claims, host.IP) {
+			continue
+		}
+		support := hostStatusSupport(pkg, host)
+		pkg.Claims = append(pkg.Claims, Claim{
+			ID:        fmt.Sprintf("claim-%04d", len(pkg.Claims)+1),
+			HostIP:    host.IP,
+			Statement: fmt.Sprintf("%s %s", host.IP, host.Status),
+			Support:   support,
+			Certainty: CertaintySingle,
+			Status:    host.Status,
+		})
+	}
+}
+
+// hostStatusSupport selects only the raw lines that state the host status.
+// Host.SeenIn also contains the report header, which identifies the host but
+// does not support a claim such as "不可达".
+func hostStatusSupport(pkg *Package, host Host) []LineRef {
+	lines := lineByID(pkg)
+	support := make([]LineRef, 0, len(host.SeenIn))
+	for _, ref := range host.SeenIn {
+		line, ok := lines[ref.ID]
+		if !ok || statusFromLine(line.Raw) != host.Status {
+			continue
+		}
+		support = append(support, ref)
+	}
+	return support
+}
+
+func hasClaimForHost(claims []Claim, ip string) bool {
+	for _, claim := range claims {
+		if claim.HostIP == ip {
+			return true
+		}
+	}
+	return false
+}
+
+func statusForObservations(observations []Observation, hostStatus string) string {
+	if hostStatus != "" && hostStatus != StatusObserved {
+		return hostStatus
+	}
+	if len(observations) == 0 {
+		return StatusUnreviewed
+	}
+	for _, observation := range observations {
+		switch strings.ToLower(observation.State) {
+		case "closed", "refused":
+			return StatusRejected
+		case "filtered", "open|filtered":
+			return StatusUnreviewed
+		}
+		if status := statusFromLine(observation.Detail); status != "" {
+			return status
+		}
+	}
+	return StatusObserved
 }
 
 func certaintyFor(obs []Observation) string {

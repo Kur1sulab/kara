@@ -98,15 +98,28 @@ var knownCmds = map[string]bool{
 	"version":    true, // 版本自省（Go 侧独有，Python yata.py 无对应子命令）
 }
 
-// Run 处理全局参数与子命令（args 不含程序名），返回进程退出码。
-// 14 个子命令与 Python yata.py:137-212 一一对齐；本轮（c1）真实现
-// subdomain / verify / fingerprint，其余注册占位并 exit 2（防静默走错分支）；
-// llm 按铁律不移植（终修轮起连弃用占位槽位一并删除，见 knownCmds）。
-//
-// fix1（审计 medium#4）：补齐 --progress-file 全局参数层——桌面壳
-// desktop-go/internal/engine/runner.go 以「--progress-file 在子命令之前」为契约
-// 驱动进度状态机，事件键序与 yata.py:31-62 逐项对齐（见 progress.go）。
-func Run(args []string) int {
+// activeEntrypoint identifies the thin executable that invoked the shared CLI.
+// It is included only in structured bench output; human text stays focused on
+// the local evidence workbench.
+var activeEntrypoint = "sweep"
+
+// Run uses the Go sweep entrypoint contract.
+func Run(args []string) int { return RunAs("sweep", args) }
+
+// RunAs runs the shared CLI while preserving which thin entrypoint was used.
+// The root compatibility binary calls this with "kara"; cmd/sweep uses
+// "sweep". The command set is shared, but the entrypoint is explicit.
+func RunAs(entrypoint string, args []string) int {
+	previous := activeEntrypoint
+	if strings.TrimSpace(entrypoint) == "" {
+		entrypoint = "sweep"
+	}
+	activeEntrypoint = entrypoint
+	defer func() { activeEntrypoint = previous }()
+	return run(args)
+}
+
+func run(args []string) int {
 	if len(args) < 1 {
 		fmt.Print(helpText)
 		return 1
@@ -128,14 +141,17 @@ func Run(args []string) int {
 		progressFile = os.Getenv("RECON_PROGRESS_FILE")
 	}
 	cmd := rest[0]
+	machineOutput := cmd == "bench" && benchJSONArgs(rest[1:])
 	// 认证态：--cookie / --header 任意位置生效（含环境变量回退），
 	// 设一次全局默认头，paths/api/cve/fingerprint/jsintel/baseline/strike/poc
 	// 全部自动带会话——登录墙后面的攻击面才扫得到。
 	sub, authHdr := extractGlobalAuth(rest[1:])
 	if len(authHdr) > 0 {
 		netutil.SetDefaultHeaders(authHdr)
-		fmt.Printf("[*] 认证态请求头 %d 项（%s）：后续全部子命令按登录态发送\n",
-			len(authHdr), strings.Join(sortedKeys(authHdr), ","))
+		if !machineOutput {
+			fmt.Printf("[*] 认证态请求头 %d 项（%s）：后续全部子命令按登录态发送\n",
+				len(authHdr), strings.Join(sortedKeys(authHdr), ","))
+		}
 	}
 	// fix3（audit low#6）：argparse 无 help 子命令——`yata.py help` 是未知
 	// 选择，解析阶段 exit 2（不发事件）；-h/--help 全局帮助仍 exit 0
@@ -165,6 +181,18 @@ func Run(args []string) int {
 		emit("pipeline_end", "pipeline", "fail")
 	}
 	return code
+}
+
+func benchJSONArgs(args []string) bool {
+	for i, arg := range args {
+		if arg == "--format=json" {
+			return true
+		}
+		if arg == "--format" && i+1 < len(args) {
+			return strings.EqualFold(strings.TrimSpace(args[i+1]), "json")
+		}
+	}
+	return false
 }
 
 func dispatch(cmd string, rest []string) int {

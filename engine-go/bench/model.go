@@ -6,8 +6,10 @@ package bench
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 )
@@ -17,6 +19,22 @@ const (
 	CertaintySingle     = "单源"
 	CertaintyConflict   = "矛盾"
 	CertaintyUnparsed   = "未解析"
+
+	// Integrity states describe verification of the on-disk case package. They
+	// are runtime state, not evidence, and therefore are never serialized into
+	// the manifest or included in a dossier's source data.
+	IntegrityStatePending  = "待校验"
+	IntegrityStateVerified = "已校验"
+
+	// Evidence statuses are deliberately not booleans. An absent result is
+	// never rendered as safe: the case keeps the reason for the non-success
+	// state all the way to the dossier.
+	StatusObserved    = "有记录"
+	StatusNoInput     = "无输入"
+	StatusUnreachable = "不可达"
+	StatusRejected    = "被拒"
+	StatusTimeout     = "超时"
+	StatusUnreviewed  = "未复核"
 )
 
 // RawLine is the immutable, smallest evidence unit. Raw excludes only the
@@ -63,6 +81,7 @@ type Observation struct {
 type Host struct {
 	IP     string    `json:"ip"`
 	Names  []string  `json:"names,omitempty"`
+	Status string    `json:"status"`
 	SeenIn []LineRef `json:"seen_in"`
 }
 
@@ -75,6 +94,7 @@ type Claim struct {
 	Statement      string        `json:"statement"`
 	Support        []LineRef     `json:"support"`
 	Certainty      string        `json:"certainty"`
+	Status         string        `json:"status"`
 	UncertainMarks []string      `json:"uncertain_marks,omitempty"`
 	Observations   []Observation `json:"observations"`
 	Reviewed       bool          `json:"reviewed"`
@@ -91,19 +111,120 @@ type Ruling struct {
 
 // Package is the complete local case package.
 type Package struct {
-	Version     string      `json:"version"`
-	GeneratedAt string      `json:"generated_at"`
-	Inputs      []InputFile `json:"inputs"`
-	Lines       []RawLine   `json:"lines"`
-	Unparsed    []LineRef   `json:"unparsed,omitempty"`
-	Hosts       []Host      `json:"hosts"`
-	Claims      []Claim     `json:"claims"`
-	Rulings     []Ruling    `json:"rulings,omitempty"`
-	Seal        string      `json:"seal,omitempty"`
+	Version        string            `json:"version"`
+	GeneratedAt    string            `json:"generated_at"`
+	Inputs         []InputFile       `json:"inputs"`
+	Lines          []RawLine         `json:"lines"`
+	Unparsed       []LineRef         `json:"unparsed,omitempty"`
+	Hosts          []Host            `json:"hosts"`
+	Claims         []Claim           `json:"claims"`
+	Rulings        []Ruling          `json:"rulings,omitempty"`
+	Scope          []string          `json:"scope,omitempty"`
+	Gaps           []string          `json:"gaps,omitempty"`
+	Seal           string            `json:"seal,omitempty"`
+	SHA256Manifest map[string]string `json:"sha256_manifest,omitempty"`
+	IntegrityState string            `json:"-"`
+}
+
+// Dossier is the frozen delivery projection of the other four evidence
+// objects. It contains copies, not alternate conclusions: a reviewer can
+// always follow a claim's LineRef back to the immutable RawLine.
+type Dossier struct {
+	Version     string    `json:"version"`
+	GeneratedAt string    `json:"generated_at"`
+	Lines       []RawLine `json:"lines"`
+	Hosts       []Host    `json:"hosts"`
+	Claims      []Claim   `json:"claims"`
+	Rulings     []Ruling  `json:"rulings,omitempty"`
+	Scope       []string  `json:"scope,omitempty"`
+	Gaps        []string  `json:"gaps"`
+	Seal        string    `json:"seal"`
+}
+
+// BuildDossier makes the delivery object explicit and computes coverage gaps
+// from the local scope card. It never invents a claim for a missing record.
+func BuildDossier(pkg *Package) (*Dossier, error) {
+	if pkg == nil {
+		return nil, errors.New("案件包为空")
+	}
+	lines := append([]RawLine(nil), pkg.Lines...)
+	hosts := append([]Host(nil), pkg.Hosts...)
+	claims := append([]Claim(nil), pkg.Claims...)
+	rulings := append([]Ruling(nil), pkg.Rulings...)
+	gaps := append([]string(nil), pkg.Gaps...)
+	if len(gaps) == 0 {
+		gaps = coverageGaps(pkg.Scope, hosts)
+	}
+	dossier := &Dossier{
+		Version:     pkg.Version,
+		GeneratedAt: pkg.GeneratedAt,
+		Lines:       lines,
+		Hosts:       hosts,
+		Claims:      claims,
+		Rulings:     rulings,
+		Scope:       append([]string(nil), pkg.Scope...),
+		Gaps:        gaps,
+	}
+	body, err := json.Marshal(struct {
+		Version     string    `json:"version"`
+		GeneratedAt string    `json:"generated_at"`
+		Lines       []RawLine `json:"lines"`
+		Hosts       []Host    `json:"hosts"`
+		Claims      []Claim   `json:"claims"`
+		Rulings     []Ruling  `json:"rulings,omitempty"`
+		Scope       []string  `json:"scope,omitempty"`
+		Gaps        []string  `json:"gaps"`
+	}{dossier.Version, dossier.GeneratedAt, dossier.Lines, dossier.Hosts, dossier.Claims, dossier.Rulings, dossier.Scope, dossier.Gaps})
+	if err != nil {
+		return nil, fmt.Errorf("计算证据册封印失败: %w", err)
+	}
+	digest := sha256.Sum256(body)
+	dossier.Seal = hex.EncodeToString(digest[:])
+	return dossier, nil
+}
+
+func coverageGaps(scope []string, hosts []Host) []string {
+	if len(scope) == 0 {
+		return []string{"未建立范围卡：覆盖范围不可判断"}
+	}
+	covered := make([]*net.IPNet, 0, len(hosts))
+	for _, host := range hosts {
+		ip := net.ParseIP(strings.TrimSpace(host.IP))
+		if ip == nil {
+			continue
+		}
+		covered = append(covered, &net.IPNet{IP: ip, Mask: net.CIDRMask(128, 128)})
+	}
+	gaps := make([]string, 0, len(scope))
+	for _, entry := range scope {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		_, network, err := net.ParseCIDR(entry)
+		if err != nil {
+			gaps = append(gaps, entry+"（范围格式未解析）")
+			continue
+		}
+		found := false
+		for _, item := range covered {
+			if network.Contains(item.IP) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			gaps = append(gaps, entry+"（无记录）")
+		}
+	}
+	if len(gaps) == 0 {
+		gaps = []string{"无覆盖缺口（仅表示范围内存在记录，不表示安全）"}
+	}
+	return gaps
 }
 
 func newPackage() *Package {
-	return &Package{Version: "bench-v1", GeneratedAt: time.Now().Format(time.RFC3339)}
+	return &Package{Version: "bench-v2", GeneratedAt: time.Now().Format(time.RFC3339)}
 }
 
 func lineRef(line RawLine) LineRef {

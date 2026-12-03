@@ -10,8 +10,8 @@ import (
 	"github.com/Kur1sulab/kara/engine-go/bench"
 )
 
-// dispatchBench handles the local evidence workbench. It only reads local
-// paths and writes a local case directory; no HTTP or network package is used.
+// dispatchBench handles the local evidence workbench. Viewing an existing case
+// verifies it without rewriting the archive; only imports and rulings persist it.
 func dispatchBench(args []string) int {
 	fs := newFlagSet()
 	var inbox stringListFlag
@@ -19,15 +19,22 @@ func dispatchBench(args []string) int {
 	caseDir := fs.String("case", "", "案件目录（默认 ./kara-case）")
 	section := fs.String("section", "dossier", "工作区：inbox|hosts|claims|dossier")
 	selectID := fs.String("select", "", "展开文件名、主机 IP 或断言 ID")
+	query := fs.String("query", "", "按文件、主机、断言或原始行筛选")
+	format := fs.String("format", "text", "结果格式：text|json")
 	export := fs.String("export", "", "导出证据册 Markdown 路径（默认案件目录/report/evidence.md）")
 	claimID := fs.String("claim", "", "为断言写入人工裁定（与 --choice、--by 配合）")
 	choice := fs.String("choice", "", "采信左|采信右|存疑")
 	by := fs.String("by", "", "人工裁定署名")
 	at := fs.String("at", "", "人工裁定时间（RFC3339；空=本机时间）")
 	note := fs.String("note", "", "人工裁定备注")
-	usage := "bench [--inbox file|dir] [--case dir] [--section inbox|hosts|claims|dossier] [--select id] [--export path] [--claim id --choice ... --by ...]"
+	usage := "bench [--inbox file|dir] [--case dir] [--section inbox|hosts|claims|dossier] [--select id] [--query text] [--format text|json] [--export path] [--claim id --choice ... --by ...]"
 	if c := parseOrUsage(fs, args, "bench", usage); c != -1 {
 		return c
+	}
+	machine := strings.EqualFold(strings.TrimSpace(*format), "json")
+	if !machine && !strings.EqualFold(strings.TrimSpace(*format), "text") {
+		fmt.Printf("[!] 不支持的结果格式：%s\n", *format)
+		return 2
 	}
 
 	dir := strings.TrimSpace(*caseDir)
@@ -39,54 +46,105 @@ func dispatchBench(args []string) int {
 	if len(inbox) > 0 {
 		paths, pathErr := collectBenchInputs(inbox)
 		if pathErr != nil {
+			if machine {
+				printBenchJSONError("import", pathErr)
+				return 2
+			}
 			fmt.Printf("[!] bench 输入失败: %v\n", pathErr)
 			return 2
 		}
 		pkg, err = bench.Import(paths)
 		if err != nil {
+			if machine {
+				printBenchJSONError("import", err)
+				return 1
+			}
 			fmt.Printf("[!] bench 导入失败: %v\n", err)
 			return 1
 		}
 	} else {
 		pkg, err = bench.LoadCase(dir)
 		if err != nil {
+			if machine {
+				printBenchJSONError("load", err)
+				return 1
+			}
 			fmt.Printf("[!] bench 读取案件失败: %v\n", err)
 			return 1
 		}
 	}
 
-	if strings.TrimSpace(*claimID) != "" || strings.TrimSpace(*choice) != "" || strings.TrimSpace(*by) != "" {
+	recordRuling := strings.TrimSpace(*claimID) != "" || strings.TrimSpace(*choice) != "" || strings.TrimSpace(*by) != ""
+	if recordRuling {
 		if strings.TrimSpace(*claimID) == "" || strings.TrimSpace(*choice) == "" || strings.TrimSpace(*by) == "" {
+			if machine {
+				printBenchJSONError("ruling", fmt.Errorf("裁定需要 --claim、--choice、--by"))
+				return 2
+			}
 			fmt.Println("[!] 裁定需要 --claim、--choice、--by")
 			return 2
 		}
 		if err := bench.AddRuling(pkg, bench.Ruling{ClaimID: *claimID, Choice: *choice, By: *by, At: *at, Note: *note}); err != nil {
+			if machine {
+				printBenchJSONError("ruling", err)
+				return 2
+			}
 			fmt.Printf("[!] 写入裁定失败: %v\n", err)
 			return 2
 		}
-		fmt.Printf("[+] 裁定已记录：%s（署名：%s）\n", *claimID, *by)
+		if !machine {
+			fmt.Printf("[+] 裁定已记录：%s（署名：%s）\n", *claimID, *by)
+		}
+	}
+	if err := bench.ValidateSection(*section); err != nil {
+		if machine {
+			printBenchJSONError("render", err)
+			return 2
+		}
+		fmt.Printf("[!] 渲染工作区失败: %v\n", err)
+		return 2
 	}
 
 	md, err := bench.RenderDossier(pkg)
 	if err != nil {
+		if machine {
+			printBenchJSONError("render", err)
+			return 1
+		}
 		fmt.Printf("[!] 渲染证据册失败: %v\n", err)
 		return 1
 	}
-	if err := bench.WriteCase(dir, pkg, md); err != nil {
-		fmt.Printf("[!] 写入案件包失败: %v\n", err)
-		return 1
+	if len(inbox) > 0 || recordRuling {
+		if err := bench.WriteCase(dir, pkg, md); err != nil {
+			if machine {
+				printBenchJSONError("write", err)
+				return 1
+			}
+			fmt.Printf("[!] 写入案件包失败: %v\n", err)
+			return 1
+		}
 	}
 
 	if strings.TrimSpace(*export) != "" {
-		if err := os.MkdirAll(filepath.Dir(*export), 0o755); err != nil {
-			fmt.Printf("[!] 创建导出目录失败: %v\n", err)
-			return 1
-		}
-		if err := os.WriteFile(*export, []byte(md), 0o644); err != nil {
+		if err := writeBenchExport(dir, *export, pkg, md); err != nil {
+			if machine {
+				printBenchJSONError("export", err)
+				return 1
+			}
 			fmt.Printf("[!] 写导出文件失败: %v\n", err)
 			return 1
 		}
-		fmt.Printf("[+] 证据册已导出：%s\n", *export)
+		if !machine {
+			fmt.Printf("[+] 证据册已导出：%s\n", *export)
+		}
+	}
+
+	if machine {
+		if err := printBenchJSON(pkg, bench.ViewOptions{Section: *section, SelectID: *selectID, Query: *query}, dir, *export); err != nil {
+			printBenchJSONError("render", err)
+			return 1
+		}
+		return 0
 	}
 
 	view, err := bench.RenderSection(pkg, *section, *selectID)
@@ -99,6 +157,21 @@ func dispatchBench(args []string) int {
 		fmt.Printf("\n[+] 证据册：%s\n", filepath.Join(dir, "report", "evidence.md"))
 	}
 	return 0
+}
+
+func writeBenchExport(dir, path string, pkg *bench.Package, dossier string) error {
+	if destination, err := os.Stat(path); err == nil {
+		archived, err := os.Stat(filepath.Join(dir, "report", "evidence.md"))
+		if err == nil && os.SameFile(destination, archived) {
+			// Updating the archived report must update its digest, too.
+			_, err := bench.ExportDossier(dir, pkg)
+			return err
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("创建导出目录失败: %w", err)
+	}
+	return os.WriteFile(path, []byte(dossier), 0o644)
 }
 
 func collectBenchInputs(values []string) ([]string, error) {
