@@ -136,6 +136,10 @@ func Run(url, method, data string, headers []string, timeoutSec int, followRedir
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrBadArgs, err)
 	}
+	// 认证态全局头先落（优先级最低）：CLI 会把 --cookie/--header 收进 netutil
+	// 的全局默认头，这里不落就会出现「给了 Cookie 却不带」——登录墙后的
+	// authz/idor 复验会全部误判成 not_vulnerable（漏报）。显式头在下面覆盖。
+	netutil.ApplyDefaultHeaders(req)
 	for k, vs := range hdr {
 		req.Header[k] = vs
 	}

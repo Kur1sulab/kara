@@ -239,6 +239,12 @@ func DefaultHeaders() map[string]string {
 	return out
 }
 
+// ApplyDefaultHeaders 把全局附加头并入请求。导出给**自建 http.Request 的路径**
+// 复用（当前是 replay：CLI 把 --cookie/--header 收进全局认证态后，
+// replay 若不落这一步，就会出现「参数被吃掉、本次请求反而不带 Cookie」的漏报）。
+// Fetch 内部走 applyDefaultHeaders，语义完全一致。
+func ApplyDefaultHeaders(req *http.Request) { applyDefaultHeaders(req) }
+
 // applyDefaultHeaders 把全局默认头并入请求。默认头优先级最低：
 // 调用方显式给的（FetchOpt.Headers）在 Fetch 里后落，会压过这里。
 // Host 必须改 req.Host —— 塞进 Header 会被 net/http 直接忽略（req.Host 早就被 NewRequest 填好了）。
