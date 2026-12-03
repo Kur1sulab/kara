@@ -3,6 +3,55 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 输出格式或数据库结构不兼容才走 major。
 
+## 1.14.0 — 2026-12-03
+
+### 新增 · 案件包证据工作台（design-v2，纯终端）
+
+`kara bench` 把「一次委托的证据整理与复核」做成可离线操作的四工作区（收件箱 / 资产图 /
+证据队列 / 交付包）：不启动 Web、不执行网络复核，只读本地 nmap 文本或目录。
+
+- **原始行优先**：输入按字节归档到 `raw/`，每条断言必须带 `file + line` 的原文引用；
+  未解析 / 未复核保持显式状态，不把缺证据写成安全。
+- **证据完整性**：`manifest.json` 记录每份输入的完整字节数与 SHA-256，`sha256_manifest`
+  另存 `evidence/decisions.json` 与 `report/evidence.md` 的摘要；任何必需文件缺失、
+  校验项缺失或摘要不符都拒绝整个案件包并非零退出（校验的是与本地清单的一致性，不是签名）。
+- **离网门禁** `tools/check_offline.py`：Go 调用点可判定的非回环硬编码地址（含内网 IP）
+  与外部下载器报文件 + 行号，回环放行，`*_test.go` 测试替身不参与；不追踪运行时来源。
+- 管线补齐：解析 → 渲染 → 回归测试；`--format json` 供脚本消费。
+
+### 修复 · replay 丢掉全局认证头（越权链漏报）
+
+`--cookie` / `--header` 被 CLI 收进 netutil 全局默认头后，`replay.Run` 自建
+`http.Request` 却没落 `applyDefaultHeaders` —— 于是「给了 Cookie 却不带」，
+登录墙后的 `authz idor` / `authz logic` 复验一律判成 `not_vulnerable`（漏报）。
+
+- `netutil.ApplyDefaultHeaders` 导出，`replay.Run` 在显式头之前调用：默认头优先级最低，
+  显式 `--header` 仍可覆盖。
+- 回归用例 `TestReplayCarriesGlobalAuthHeaders`：全局默认头必须随本次请求发出、
+  显式头可覆盖、显式头不得清掉默认 Cookie。
+- 活体链路 9/9 重跑通过（`tests/test_chain_live.py`），idor 恢复判 `exposed` + L2。
+
+## 1.13.0 — 2026-11-24
+
+### 新增 · 链路四件套（回连 / 凭据 / 越权·业务逻辑 / CVE 验证）
+
+扫描器只能报「可能」；这四条把线索推成「可复现」。请求全部经引擎 `replay`，Python 侧仍然零出站。
+
+| 命令 | 干什么 | 判定词 |
+|---|---|---|
+| `kara oob start/hits` | 本地回连：HTTP + DNS 双监听，只收不发；令牌归集；53/5353 被占时**只降级不崩** | 有没有回连 |
+| `kara auth` | 一组凭据打登录口（form/json/basic），看会话与拒绝文案 | success / denied / ambiguous |
+| `kara authz idor` | 同一凭据下把自己的 id 换邻近 id 做差分 | exposed(L2) / not_vulnerable / inconclusive |
+| `kara authz logic` | 异常取值（负数/零/超大/小数/非数字）看服务端真校验没有 | accepted(L2) / validated |
+| `kara cveverify` | 把 rules.json 的 `verify` 步骤真打出去 | 成立 L2 / 不成立 / 被拒 / 判不了 |
+
+判定的三条硬规矩写进代码：①只看状态码不算数，要状态 + 正文指纹 + 拒绝文案三看；
+②**判不了就写判不了**，不拿「没报错」当成立；③越权只做同一账号的邻近 id 差分，不拖库，命中一律 L2 待人复核。
+
+实测（`tests/test_chain_live.py`，9 条活体用例全过）：靶子上 OOB 收到 HTTP 与 DNS 回连、正确口令拿到会话、
+错误口令判 denied、脆弱接口判 exposed 且 L2 带外来数据片段、安全接口判 not_vulnerable、
+负数金额判 accepted、CVE-2021-41773 判成立 L2、版本不在区间时一条规则都不挑。
+
 ## 1.12.0 — 2026-11-23
 
 ### 新增 · 结构化标识符检测（`identifier`）

@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import paths as kpaths
 from . import scans as sc
+from . import cli_chain
 
 POC_DIR = os.path.join(sc.PKG_ROOT, "pocs")
 REPORT_DIR = os.path.expanduser("~/.kara/reports")
@@ -593,9 +594,67 @@ def cmd_identifier(ctx: Any, args: argparse.Namespace) -> int:
         return 2
 
 
+def cmd_bench(ctx: Any, args: argparse.Namespace) -> int:
+    """案件包证据工作台：只转发到本地 Go 引擎，不建立网络连接。"""
+    engine = sc.find_engine(getattr(args, "engine", "") or "")
+    if not engine:
+        print("[!] 找不到引擎 sweep：bench 的解析与证据册在 Go 内核里。", file=sys.stderr)
+        print("    构建：cd engine-go && go build -o ../engine/sweep .", file=sys.stderr)
+        return 2
+
+    orig = os.environ.get("KARA_ORIG_PWD") or os.getcwd()
+
+    def local_path(value: str) -> str:
+        if not value:
+            return ""
+        return value if os.path.isabs(value) else os.path.join(orig, value)
+
+    argv = [engine, "bench"]
+    for raw in getattr(args, "bench_inbox", []) or []:
+        argv += ["--inbox", local_path(raw)]
+    case_dir = local_path(getattr(args, "case", "") or "")
+    if case_dir:
+        argv += ["--case", case_dir]
+    section = getattr(args, "section", "") or ""
+    if section:
+        argv += ["--section", section]
+    selected = getattr(args, "select", "") or ""
+    if selected:
+        argv += ["--select", selected]
+    export = local_path(getattr(args, "export", "") or "")
+    if export:
+        argv += ["--export", export]
+    for name in ("claim", "choice", "by", "at", "note"):
+        value = getattr(args, name, "") or ""
+        if value:
+            argv += ["--" + name, value]
+
+    try:
+        return subprocess.run(argv).returncode
+    except OSError as exc:
+        print(f"[!] bench 引擎启动失败: {exc}", file=sys.stderr)
+        return 2
+
+
 # ---------------------------------------------------------------- 注册
 
 def add_subparsers(sub: Any) -> None:
+    p = sub.add_parser("bench", help="案件包证据工作台（纯终端、零外联）")
+    p.add_argument("--inbox", dest="bench_inbox", action="append", default=[],
+                   help="nmap txt 文件或目录，可重复")
+    p.add_argument("--case", default="", help="案件目录（默认 kara-case）")
+    p.add_argument("--section", default="dossier",
+                   choices=["inbox", "hosts", "claims", "dossier"],
+                   help="工作区：收件箱/资产图/证据队列/交付包")
+    p.add_argument("--select", default="", help="展开文件名、主机 IP 或断言 ID")
+    p.add_argument("--export", default="", help="另存 Markdown 证据册")
+    p.add_argument("--claim", default="", help="写人工裁定的断言 ID")
+    p.add_argument("--choice", default="", help="裁定：采信左/采信右/存疑")
+    p.add_argument("--by", default="", help="裁定署名")
+    p.add_argument("--at", default="", help="裁定时间（RFC3339）")
+    p.add_argument("--note", default="", help="裁定备注")
+    p.set_defaults(func=cmd_bench)
+
     p = sub.add_parser("diff", help="对账：新增 / 持续 / 未再出现（复测第一段）")
     p.add_argument("--since", default="", metavar="TIME",
                    help="分界时间，如 2026-11-20 / '2026-11-20 09:30'（不给则全部算持续）")
@@ -637,3 +696,6 @@ def add_subparsers(sub: Any) -> None:
     p.add_argument("--candidates", action="store_true",
                    help="连未通过校验的候选一起列（默认不输出，precision 口径不变）")
     p.set_defaults(func=cmd_identifier)
+
+    # 链路四件套：回连 / 凭据 / 越权·业务逻辑 / CVE 验证
+    cli_chain.add_subparsers(sub)

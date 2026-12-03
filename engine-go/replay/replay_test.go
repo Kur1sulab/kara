@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Kur1sulab/kara/engine-go/netutil"
 )
 
 // readRec 跑一次 Run 并把产物读回来（测试只走本机回环，不出网）。
@@ -186,5 +188,45 @@ func TestReplayBadArgs(t *testing.T) {
 		if !errors.Is(err, ErrBadArgs) {
 			t.Fatalf("%s: 应返回 ErrBadArgs，得到 %v", c.name, err)
 		}
+	}
+}
+
+// TestReplayCarriesGlobalAuthHeaders —— 回归：CLI 把 --cookie/--header 收进
+// netutil 全局默认头后，replay 必须把它落进本次请求。
+// 曾经的 bug：replay 自建 http.Request 不调 applyDefaultHeaders，
+// 于是「给了 Cookie 却不带」，登录墙后的 authz/idor 复验全部误判 not_vulnerable。
+func TestReplayCarriesGlobalAuthHeaders(t *testing.T) {
+	var gotCookie, gotPlain string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/whoami", func(w http.ResponseWriter, r *http.Request) {
+		gotCookie = r.Header.Get("Cookie")
+		gotPlain = r.Header.Get("X-Lane")
+		w.Write([]byte("ok"))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	netutil.SetDefaultHeaders(map[string]string{"Cookie": "KARA_SID=alice"})
+	defer netutil.SetDefaultHeaders(nil)
+
+	// ① 只给全局默认头：本次请求必须带上
+	rec := readRec(t, srv.URL+"/whoami", "GET", "", nil, false)
+	if rec.Status != 200 {
+		t.Fatalf("状态应 200，得 %d", rec.Status)
+	}
+	if gotCookie != "KARA_SID=alice" {
+		t.Fatalf("全局默认 Cookie 没随本次请求发出，服务端收到 %q", gotCookie)
+	}
+
+	// ② 显式 --header 必须压过全局默认（优先级：显式 > 默认）
+	rec = readRec(t, srv.URL+"/whoami", "GET", "", []string{"X-Lane: explicit"}, false)
+	if rec.Status != 200 {
+		t.Fatalf("状态应 200，得 %d", rec.Status)
+	}
+	if gotPlain != "explicit" {
+		t.Fatalf("显式头没生效，得 %q", gotPlain)
+	}
+	if gotCookie != "KARA_SID=alice" {
+		t.Fatalf("显式头不应清掉默认 Cookie，得 %q", gotCookie)
 	}
 }

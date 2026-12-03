@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -199,6 +200,93 @@ func errReason(err error) string {
 //   - 指纹对 max_bytes 截断后的原始字节计算，取 hex 前 16 位（先截断后哈希）；
 //   - Body 是 utf-8 ignore 解码；4xx/5xx 同样算 ok=true（HTTPError 分支）；
 //   - headers 键小写、同键多值取最后一个（Python dict 推导覆盖语义）。
+// ── 全局附加请求头（认证态扫描）──────────────────────────────────────────
+//
+// 目的：授权目标常常要先登录才能看到真实攻击面（paths/api/cve/fingerprint/
+// jsintel/baseline/poc 全在登录墙后面）。给内核加一层「默认请求头」，一次
+// 设置、全部子命令生效，而不是每个模块各接一遍 Cookie 参数。
+//
+// 语义：
+//   - 显式头优先：FetchOpt.Headers 里已有的同名键不会被覆盖（调用方永远能盖掉默认值）；
+//   - Host 特殊处理：改写 req.Host 而不是塞进 Header（与 replay 的 --header 'Host: x' 一致）；
+//   - 并发安全：启动阶段 SetDefaultHeaders 一次，Fetch 侧只读（RWMutex）。
+var (
+	defHdrMu sync.RWMutex
+	defHdr   = map[string]string{}
+)
+
+// SetDefaultHeaders 设置全局附加请求头；传 nil/空 map 即清空（未认证扫描）。
+func SetDefaultHeaders(h map[string]string) {
+	defHdrMu.Lock()
+	defer defHdrMu.Unlock()
+	defHdr = make(map[string]string, len(h))
+	for k, v := range h {
+		if strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
+			continue // 空值不落库：否则会送出 `X-Blank: ` 这类空头
+		}
+		defHdr[k] = v
+	}
+}
+
+// DefaultHeaders 返回当前全局附加头的副本（只读自省/测试用）。
+func DefaultHeaders() map[string]string {
+	defHdrMu.RLock()
+	defer defHdrMu.RUnlock()
+	out := make(map[string]string, len(defHdr))
+	for k, v := range defHdr {
+		out[k] = v
+	}
+	return out
+}
+
+// ApplyDefaultHeaders 把全局附加头并入请求。导出给**自建 http.Request 的路径**
+// 复用（当前是 replay：CLI 把 --cookie/--header 收进全局认证态后，
+// replay 若不落这一步，就会出现「参数被吃掉、本次请求反而不带 Cookie」的漏报）。
+// Fetch 内部走 applyDefaultHeaders，语义完全一致。
+func ApplyDefaultHeaders(req *http.Request) { applyDefaultHeaders(req) }
+
+// applyDefaultHeaders 把全局默认头并入请求。默认头优先级最低：
+// 调用方显式给的（FetchOpt.Headers）在 Fetch 里后落，会压过这里。
+// Host 必须改 req.Host —— 塞进 Header 会被 net/http 直接忽略（req.Host 早就被 NewRequest 填好了）。
+func applyDefaultHeaders(req *http.Request) {
+	defHdrMu.RLock()
+	defer defHdrMu.RUnlock()
+	if len(defHdr) == 0 {
+		return
+	}
+	for k, v := range defHdr {
+		if strings.EqualFold(k, "Host") {
+			req.Host = v
+			continue
+		}
+		if req.Header.Get(k) == "" {
+			req.Header.Set(k, v)
+		}
+	}
+}
+
+// ParseHeaderLines 把 "A: 1" / "A:1" 形式的行解析成头表（供 CLI 复用）。
+func ParseHeaderLines(lines []string) map[string]string {
+	out := map[string]string{}
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		i := strings.Index(ln, ":")
+		if i <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(ln[:i])
+		v := strings.TrimSpace(ln[i+1:])
+		if k == "" {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func Fetch(rawURL string, opt FetchOpt) Result {
 	res := Result{URL: rawURL, FinalURL: rawURL, Headers: map[string]string{}}
 	if opt.Timeout <= 0 {
@@ -233,7 +321,12 @@ func Fetch(rawURL string, opt FetchOpt) Result {
 		return res
 	}
 	req.Header.Set("User-Agent", DefaultUA)
+	applyDefaultHeaders(req) // 认证态：全局默认头先落（优先级最低）
 	for k, v := range opt.Headers {
+		if strings.EqualFold(k, "Host") { // net/http 只认 req.Host，Header 里的 Host 会被丢掉
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	if opt.Ctx != nil { // 取消咽喉：ctx 非 nil 即挂载，取消随 ctx 生效

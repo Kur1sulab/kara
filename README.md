@@ -40,6 +40,48 @@ kara verify --deep --sev high          # 对已有命中真打一轮（验证内
 `kara` 是仓库根目录的薄壳（`~/.local/bin/kara` 软链过去），等价 `python3 -m vc.cli`。
 不给子命令就打印状态——无服务、无端口、无第二套入口。
 
+## design-v2：案件包证据工作台
+
+`kara bench` 是纯终端（terminal-only）的案件包整理与证据复核工作台：不启动 Web，
+不执行网络复核，只读本地 nmap 文本或目录，把输入归档到案件目录，并提供四个工作区：
+收件箱（inbox）/ 资产图（hosts）/ 证据队列（claims）/ 交付包（dossier）。`--format json`
+供脚本消费，人工查看仍用默认的终端文本。
+
+```bash
+kara bench --inbox ./nmap --case ./kara-case --section claims
+kara bench --case ./kara-case --section dossier --export ./deliverable.md
+kara bench --case ./kara-case --section claims --select 10.20.8.14
+kara bench --case ./kara-case --claim claim-0001 --choice 存疑 --by 审计员 --section dossier
+```
+
+- **原始行优先**：输入文件在 `raw/` 下按字节归档；每行保留原文（仅去掉行尾字节），
+  断言必须带 `file + line` 的 raw-line 引用，交付包同时显示引用和原始行。未解析 / 未复核
+  保持显式状态，不把缺证据写成安全。
+- **完整性**：`manifest.json` 对 `raw/` 的每份输入记录完整字节数和 SHA-256；
+  `sha256_manifest` 另存 `evidence/decisions.json` 与 `report/evidence.md` 的 SHA-256。
+  读取时任何必需文件、校验项缺失或摘要不符，均拒绝整个案件包并返回非零。证据册显示校验状态，普通查看不重写归档。
+  这校验的是与本地清单的一致性，不是签名，也不能证明清单本身未被替换。缺少新清单的旧案件包需从可信原始输入重新导入。
+- **离网门禁**：`tools/check_offline.py` 是交付前静态检查。Go 中可从调用点确定的非回环硬编码
+  地址（包括内网 IP）或外部下载器会报文件和行号，回环地址放行，`*_test.go` 测试替身不参与。
+  用户输入生成的动态目标不因使用 `net` / `net/http` 报错；门禁不追踪运行时来源，也不替代实际出站控制。
+
+验证命令：
+
+```bash
+python3 tools/check_offline.py
+python3 -m pytest -q                    # 环境有 pytest 时
+python3 tests/test_check_offline_go.py  # 无 pytest 时的 stdlib/unittest 直跑
+(cd engine-go && go test ./bench ./cli -run 'CaseIntegrity|Bench')
+(cd engine-go && go test ./...)
+(cd engine-go && go vet ./...)
+(cd engine-go && go build ./...)
+(cd engine-go && go build -o ../engine/sweep ./cmd/sweep)
+kara bench --case ./kara-case --section dossier --format json
+```
+
+完整性回归覆盖原始文件与证据文件篡改、缺失及清单异常；离网回归覆盖动态目标 / 回环放行，
+以及硬编码外联、下载器拦截。`tests/fixtures/check_offline/` 中的反例只供静态检查，不执行。
+
 ## 模式（全部断网可用）
 
 | 模式 | 干什么 |
@@ -117,6 +159,32 @@ GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o ../build/sweep-win64.exe 
 ```
 
 Windows：下 Releases 的 `kara-*-win64.zip`，解压双击 `kara.bat`（命令行，参数直接接在后面）。
+
+## 链路四件套（v1.13.0）
+
+扫描只负责「找到线索」，这四条负责「把线索变成证据」。请求全部经引擎 `replay`，
+Python 侧零出站；判定只出三档，**判不了就写判不了**。
+
+| 命令 | 作用 | 判定词 |
+|---|---|---|
+| `kara oob start` / `hits` | 本地回连：HTTP + DNS 双监听，只收不发；令牌归集；53/5353 被占只降级不崩 | 有没有回连 |
+| `kara auth --url` | 一组凭据打登录口（form/json/basic），`--save` 存会话 | success / denied / ambiguous |
+| `kara authz idor` | 同一会话下邻近 id 差分（不拖库） | exposed(L2) / not_vulnerable / inconclusive |
+| `kara authz logic` | 异常取值（负数/零/超大/小数/非数字）看服务端真校验没有 | accepted(L2) / validated |
+| `kara cveverify` | 执行 `rules.json` 里的 verify 步骤，把 L1 推到 L2 | 成立 L2 / 不成立 / 被拒 / 判不了 |
+
+一条链跑下来：
+
+```bash
+kara oob start --http-port 8899 --dns-port 5354        # 先开回连，记下令牌
+kara auth  --url http://t/login --user u --pass p --save s1
+kara authz --url 'http://t/api/order?id={v}' --session s1 --own 1 --ids 2,3
+kara authz logic --url http://t/api/pay --body 'amount={v}'
+kara cveverify --url http://t --product apache_httpd --version 2.4.49
+```
+
+判定的三条硬规矩（写在 `vc/chain.py` 里）：状态码 + 正文指纹 + 拒绝文案**三看**才敢下结论；
+被 403/401 拦下写「被拒」而不是「不存在」；越权命中一律 L2，等人工复核证据。
 
 ## 边界
 

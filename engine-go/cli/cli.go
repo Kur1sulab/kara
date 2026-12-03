@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -54,10 +55,15 @@ const helpText = `sweep — 空境 Kara 的扫描内核（Go 单文件；断网/
                                          # 结构化标识符：身份证 / 银行卡 / 手机号 / 信用代码
                                          # （只报校验位算得通的；候选默认不输出）
   sweep report -t example.com          # 资产档案 + 证据包
+  sweep bench --inbox ./nmap --case ./kara-case --section claims
+                                         # 案件包驱动的本地证据工作台（绝不联网）
   sweep version                        # 版本与构建平台自省（不发请求/不写产物）
   sweep -v | --version                 # 同上，全局形态（等价 version 子命令）
 
 全局参数: --progress-file <path> | -h/--help | -v/--version（须位于子命令之前）
+认证态参数: --cookie '<JSESSIONID=...; token=...>' | --header 'K: V'（可重复）
+            —— 任意位置生效，全部子命令自动带上；也可用环境变量
+               KARA_COOKIE / KARA_HEADER（多个头用 ;; 分隔），适合被 bat 调用
 `
 
 // Version 版本号，由构建时 ldflags 注入：
@@ -88,18 +94,32 @@ var knownCmds = map[string]bool{
 	"cve":        true, // 离线 CVE 版本匹配
 	"replay":     true, // 单次精确 HTTP 请求 → replay.json（Python 三层复验流水线的传输层）
 	"identifier": true, // 结构化标识符检测（调研总纲 §4 P1：校验位通过才报）
+	"bench":      true, // 案件包证据工作台：纯本地、无网络
 	"version":    true, // 版本自省（Go 侧独有，Python yata.py 无对应子命令）
 }
 
-// Run 处理全局参数与子命令（args 不含程序名），返回进程退出码。
-// 14 个子命令与 Python yata.py:137-212 一一对齐；本轮（c1）真实现
-// subdomain / verify / fingerprint，其余注册占位并 exit 2（防静默走错分支）；
-// llm 按铁律不移植（终修轮起连弃用占位槽位一并删除，见 knownCmds）。
-//
-// fix1（审计 medium#4）：补齐 --progress-file 全局参数层——桌面壳
-// desktop-go/internal/engine/runner.go 以「--progress-file 在子命令之前」为契约
-// 驱动进度状态机，事件键序与 yata.py:31-62 逐项对齐（见 progress.go）。
-func Run(args []string) int {
+// activeEntrypoint identifies the thin executable that invoked the shared CLI.
+// It is included only in structured bench output; human text stays focused on
+// the local evidence workbench.
+var activeEntrypoint = "sweep"
+
+// Run uses the Go sweep entrypoint contract.
+func Run(args []string) int { return RunAs("sweep", args) }
+
+// RunAs runs the shared CLI while preserving which thin entrypoint was used.
+// The root compatibility binary calls this with "kara"; cmd/sweep uses
+// "sweep". The command set is shared, but the entrypoint is explicit.
+func RunAs(entrypoint string, args []string) int {
+	previous := activeEntrypoint
+	if strings.TrimSpace(entrypoint) == "" {
+		entrypoint = "sweep"
+	}
+	activeEntrypoint = entrypoint
+	defer func() { activeEntrypoint = previous }()
+	return run(args)
+}
+
+func run(args []string) int {
 	if len(args) < 1 {
 		fmt.Print(helpText)
 		return 1
@@ -121,6 +141,18 @@ func Run(args []string) int {
 		progressFile = os.Getenv("RECON_PROGRESS_FILE")
 	}
 	cmd := rest[0]
+	machineOutput := cmd == "bench" && benchJSONArgs(rest[1:])
+	// 认证态：--cookie / --header 任意位置生效（含环境变量回退），
+	// 设一次全局默认头，paths/api/cve/fingerprint/jsintel/baseline/strike/poc
+	// 全部自动带会话——登录墙后面的攻击面才扫得到。
+	sub, authHdr := extractGlobalAuth(rest[1:])
+	if len(authHdr) > 0 {
+		netutil.SetDefaultHeaders(authHdr)
+		if !machineOutput {
+			fmt.Printf("[*] 认证态请求头 %d 项（%s）：后续全部子命令按登录态发送\n",
+				len(authHdr), strings.Join(sortedKeys(authHdr), ","))
+		}
+	}
 	// fix3（audit low#6）：argparse 无 help 子命令——`yata.py help` 是未知
 	// 选择，解析阶段 exit 2（不发事件）；-h/--help 全局帮助仍 exit 0
 	if !knownCmds[cmd] {
@@ -133,7 +165,7 @@ func Run(args []string) int {
 	if cmd != "all" {
 		emit("start", cmd, "")
 	}
-	code = dispatch(cmd, rest[1:])
+	code = dispatch(cmd, sub)
 	switch {
 	case cmd == "all": // yata.py:250-256：all 无模块级收尾事件
 		if code == 0 {
@@ -149,6 +181,18 @@ func Run(args []string) int {
 		emit("pipeline_end", "pipeline", "fail")
 	}
 	return code
+}
+
+func benchJSONArgs(args []string) bool {
+	for i, arg := range args {
+		if arg == "--format=json" {
+			return true
+		}
+		if arg == "--format" && i+1 < len(args) {
+			return strings.EqualFold(strings.TrimSpace(args[i+1]), "json")
+		}
+	}
+	return false
 }
 
 func dispatch(cmd string, rest []string) int {
@@ -585,6 +629,9 @@ func dispatch(cmd string, rest []string) int {
 		// 注意 dispatch 收到的 rest 已经是子命令之后的参数，不能再切一刀。
 		return cmdIdentifier(rest)
 
+	case "bench":
+		return dispatchBench(rest)
+
 	case "help", "-h", "--help":
 		fmt.Print(helpText)
 		return 0
@@ -672,6 +719,79 @@ func PickBase(host string) string {
 }
 
 // ── flag 辅助 ──
+
+// ── 认证态参数（--cookie / --header / 环境变量）──────────────────────
+//
+// 为什么在 dispatch 之前剥：子命令各自的 flag 集里没有这两个旗标，
+// 不剥掉就会报「参数错误」；而认证态是全局语义（一次登录、全部模块复用），
+// 所以统一在入口消费，剩下的参数原样交给子命令。
+//
+// 取值优先级：命令行 > 环境变量（KARA_COOKIE / KARA_HEADER，多值用 ;; 分隔）。
+// 环境变量形态是给 bat/PowerShell 这类调用方准备的——登录拿到会话后
+// 只需 set KARA_COOKIE=...，不用改命令行。
+func extractGlobalAuth(args []string) ([]string, map[string]string) {
+	out := make([]string, 0, len(args))
+	var lines []string
+	cookie := ""
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, val := a, ""
+		if strings.HasPrefix(a, "--") {
+			if j := strings.Index(a, "="); j > 2 {
+				name, val = a[:j], a[j+1:]
+			}
+		}
+		switch name {
+		case "--cookie":
+			if val == "" {
+				if i+1 >= len(args) {
+					continue
+				}
+				i++
+				val = args[i]
+			}
+			cookie = val
+		case "--header":
+			if val == "" {
+				if i+1 >= len(args) {
+					continue
+				}
+				i++
+				val = args[i]
+			}
+			lines = append(lines, val)
+		default:
+			out = append(out, a)
+		}
+	}
+	h := netutil.ParseHeaderLines(lines)
+	if cookie != "" {
+		h["Cookie"] = cookie
+	}
+	if _, ok := h["Cookie"]; !ok {
+		if c := strings.TrimSpace(os.Getenv("KARA_COOKIE")); c != "" {
+			h["Cookie"] = c
+		}
+	}
+	if env := strings.TrimSpace(os.Getenv("KARA_HEADER")); env != "" {
+		for k, v := range netutil.ParseHeaderLines(strings.Split(env, ";;")) {
+			if _, exists := h[k]; !exists {
+				h[k] = v
+			}
+		}
+	}
+	return out, h
+}
+
+// sortedKeys 让「认证态请求头 N 项」这行输出稳定可复现（map 遍历无序）。
+func sortedKeys(m map[string]string) []string {
+	ks := make([]string, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
+}
 
 func newFlagSet() *flag.FlagSet {
 	fs := flag.NewFlagSet("", flag.ContinueOnError)
