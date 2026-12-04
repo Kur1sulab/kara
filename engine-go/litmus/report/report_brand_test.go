@@ -35,3 +35,38 @@ func TestRenderHTMLKeepsBrandLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderHTMLUsesPaperDefaultAndBlackPrint(t *testing.T) {
+	out := RenderHTML(&Result{})
+	for _, want := range []string{
+		`--bg:#f6f4ef`,
+		`--ink:#12141a`,
+		`--line:rgba(18,20,26,.16)`,
+		`--plate:#1e05e6`,
+		`mix-blend-mode:multiply`,
+		`opacity:.22`,
+		`rgba(18,20,26,.08)`,
+		`border-top:1px solid rgba(18,20,26,.08)`,
+		`--sev-red:#6c080d`,
+		`--sev-green:#3a6d0d`,
+		`.sev.s-critical,.sev.s-high,.sev.s-medium,.sev.s-low{color:var(--ink-2)}`,
+		`.sev.s-critical i,.sev.s-high i{background:var(--sev-red)}`,
+		`.sev.s-medium i{background:var(--sev-green)}`,
+		`.badge.critical,.badge.high,.badge.medium,.badge.low{color:var(--ink-2)}`,
+		`.badge.critical::before,.badge.high::before{background:var(--sev-red)}`,
+		`.badge.medium::before{background:var(--sev-green)}`,
+		`.muted{color:var(--ink-2)}`,
+		`@media print`,
+		`body{background:#fff;color:#12141a}`,
+		`.brand-word::before,.brand-word::after{display:none}`,
+		`.brand-rule::before,.brand-rule::after{display:none}`,
+		`.band{display:none}`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("纸本默认样式缺失: %s", want)
+		}
+	}
+	if strings.Contains(out, `--bg:#0b0d12`) || strings.Contains(out, `--surface-1:#0c0e15`) {
+		t.Fatal("屏幕端仍残留深色默认底")
+	}
+}

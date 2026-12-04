@@ -332,19 +332,17 @@ const htmlHead = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Litmus 渗透测试报告 · run __RUN_ID__</title>
 <style>
-/* 空境报告 · Wing 视觉语言（见同目录 BRAND-LANGUAGE.md）。
-   取色直接来自 logo-full.png 的分色统计：蓝 #1e05e6 / 绿 #3a6d0d / 红 #6c080d / 叠印 #8b6a09，
-   底 #0b0d12。图上没有灰阶，中间调全部由网点密度与 1px 线产生。
-   报告字段与结构一个没动，只换皮；不出现 logos/翅膀类图形。 */
+/* 空境报告 · 纸本默认视觉语言（见同目录 BRAND-LANGUAGE.md）。
+   取色直接来自 logo-full.png 的分色统计：蓝 #1e05e6 / 绿 #3a6d0d / 红 #6c080d / 叠印 #8b6a09。
+   中间调全部由网点密度与 1px 线产生；报告字段与结构一个没动，只换皮；不出现外部图形资产。 */
 :root{
---plate:#1e05e6;--plate-g:#3a6d0d;--plate-r:#6c080d;--overprint:#8b6a09;
-/* 印刷套色值在黑底 1px/6px 尺度上过暗，提亮一档做屏幕值；色相不动 */
---fringe-g:#3a8f13;--fringe-r:#b02a20;
---bg:#0b0d12;--surface-1:#0c0e15;--surface-2:#12151d;
---ink:#f2f2f2;--ink-2:#a7afbd;--ink-3:#6a7182;
---line:rgba(242,242,242,.12);--line-strong:rgba(242,242,242,.30);
-/* 6px 点太小，把印刷红提亮一档；只给点与 1px 左沿，不铺面 */
---sev-red:#e04a3a;
+--plate:#1e05e6;--fringe-g:#3a6d0d;--fringe-r:#6c080d;
+/* 纸面套色用原图采样值，multiply + .22 模拟纸上叠印 */
+--bg:#f6f4ef;--surface-1:#fbfaf7;--surface-2:#fbfaf7;
+--ink:#12141a;--ink-2:#4a4f58;--ink-3:#6b7079;
+--line:rgba(18,20,26,.16);--line-strong:rgba(18,20,26,.32);
+/* 6px 点 + 2px 左沿；只给状态标记，不铺色块 */
+--sev-red:#6c080d;--sev-green:#3a6d0d;
 --font-body:-apple-system,"Helvetica Neue",system-ui,"PingFang SC",sans-serif;
 --font-mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,monospace;
 --row:34px;--row-head:28px;}
@@ -363,17 +361,18 @@ font:10.5px/1 var(--font-mono);letter-spacing:.16em;text-transform:uppercase;col
 /* 封面：大空场。字标在上，刻线窄带压封面下缘、贴边出血 */
 .cover{display:flex;flex-direction:column;min-height:calc(100vh - 46px);padding:84px 0 0}
 .brand{display:flex;align-items:center;gap:22px;margin:0 0 46px}
-/* 字标 = 44~48px 的 KARA 本身 + 绿/红各 1px 错位副本（套色微偏），除此之外没有第二个图形 */
+/* 字标 = KARA 本体 + 绿/红各 1px 错位副本（纸上套印），除此之外没有第二个图形 */
 .brand-word{position:relative;display:inline-block;font-size:48px;font-weight:700;
 line-height:.86;letter-spacing:.10em;text-transform:uppercase;color:var(--ink)}
 .brand-word::before,.brand-word::after{content:attr(data-word);position:absolute;inset:0;
-pointer-events:none;mix-blend-mode:screen}
-.brand-word::before{color:var(--fringe-g);opacity:.6;translate:1.5px 1px}
-.brand-word::after{color:var(--fringe-r);opacity:.6;translate:-1.5px -1px}
-/* 1px 横线：蓝版铺满，绿版下移 1px、红版上移 1px，只在起手 96/56px 露头（边缘会断） */
+pointer-events:none;mix-blend-mode:multiply;opacity:.22}
+.brand-word::before{color:var(--fringe-g);translate:1.5px 1px}
+.brand-word::after{color:var(--fringe-r);translate:-1.5px -1px}
+/* 1px 横线：蓝版铺满，绿/红版各错位 1px，只在起手 96/56px 露头（边缘会断） */
 .brand-rule{position:relative;flex:1;height:1px;background:var(--plate);margin-top:4px}
-.brand-rule::before{content:"";position:absolute;left:0;top:1px;width:96px;height:1px;background:var(--fringe-g)}
-.brand-rule::after{content:"";position:absolute;left:0;top:-1px;width:56px;height:1px;background:var(--fringe-r)}
+.brand-rule::before,.brand-rule::after{content:"";position:absolute;height:1px;mix-blend-mode:multiply;opacity:.22}
+.brand-rule::before{left:0;top:1px;width:96px;background:var(--fringe-g)}
+.brand-rule::after{left:0;top:-1px;width:56px;background:var(--fringe-r)}
 .kicker{font:10.5px/1 var(--font-mono);letter-spacing:.20em;text-transform:uppercase;
 color:var(--ink-3);margin:0 0 20px}
 h1{font-size:38px;font-weight:700;line-height:1.1;letter-spacing:-.01em;margin:0 0 16px;color:var(--ink)}
@@ -381,13 +380,13 @@ h1{font-size:38px;font-weight:700;line-height:1.1;letter-spacing:-.01em;margin:0
 .meta code{color:var(--ink)}
 .spacer{flex:1;min-height:56px}
 
-/* 刻线窄带：网点屏 + 4px 节距的横向刻线，右侧随密度衰减淡出；高度 48px（900 视口下约 5.3%） */
+/* 刻线窄带：黑墨 6–8% 网点 + 4px 节距的横向刻线，右侧随密度衰减淡出；高度 56px */
 .band{height:56px;width:100vw;margin:0 calc(50% - 50vw);overflow:hidden;
-border-top:1px solid rgba(30,5,230,.85);
+border-top:1px solid rgba(18,20,26,.08);
 background-image:
-radial-gradient(circle at 1px 1px,rgba(242,242,242,.42) 1px,transparent 1.25px),
-radial-gradient(circle at 4px 4px,rgba(242,242,242,.18) 1px,transparent 1.25px),
-repeating-linear-gradient(to bottom,rgba(30,5,230,.55) 0 1px,transparent 1px 6px);
+radial-gradient(circle at 1px 1px,rgba(18,20,26,.08) 1px,transparent 1.25px),
+radial-gradient(circle at 4px 4px,rgba(18,20,26,.06) 1px,transparent 1.25px),
+repeating-linear-gradient(to bottom,rgba(18,20,26,.07) 0 1px,transparent 1px 6px);
 background-size:6px 6px,12px 12px,100% 6px;
 -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 54%,rgba(0,0,0,.30) 84%,transparent 100%);
 mask-image:linear-gradient(90deg,#000 0%,#000 54%,rgba(0,0,0,.30) 84%,transparent 100%)}
@@ -410,20 +409,18 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
 td.num{font-family:var(--font-mono)}
 td code,th code{font-family:var(--font-mono);font-size:12px}
 
-/* 严重度 = 6px 点 + 1~2px 左沿，没有色块；info 用虚线环表达「未验证」的断口 */
+/* 严重度 = 6px 点 + 2px 左沿，没有色块；info 用空心环表达「未验证」的断口 */
 .sev{display:inline-flex;align-items:center;gap:8px;font:11.5px/1 var(--font-mono);
 letter-spacing:.06em;color:var(--ink-2)}
 .sev i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-.sev.s-critical{color:var(--sev-red)}
-.sev.s-high{color:var(--ink-2)}
-.sev.s-high i{background:var(--sev-red);opacity:.5}
-.sev.s-medium{color:var(--ink-2)}
-.sev.s-low{color:var(--ink-3)}
-.sev.s-low i{background:none;box-shadow:inset 0 0 0 1px currentColor}
+.sev.s-critical,.sev.s-high,.sev.s-medium,.sev.s-low{color:var(--ink-2)}
+.sev.s-critical i,.sev.s-high i{background:var(--sev-red)}
+.sev.s-medium i{background:var(--sev-green)}
+.sev.s-low i{background:none;box-shadow:inset 0 0 0 1px var(--sev-green)}
 .sev.s-info{color:var(--ink-3)}
-.sev.s-info i{background:none;box-shadow:inset 0 0 0 1px currentColor;opacity:.55}
-tbody tr.s-critical td:first-child{box-shadow:inset 2px 0 0 var(--sev-red)}
-tbody tr.s-high td:first-child{box-shadow:inset 2px 0 0 rgba(224,74,58,.42)}
+.sev.s-info i{background:none;box-shadow:inset 0 0 0 1px currentColor}
+tbody tr.s-critical td:first-child,tbody tr.s-high td:first-child{box-shadow:inset 2px 0 0 var(--sev-red)}
+tbody tr.s-medium td:first-child,tbody tr.s-low td:first-child{box-shadow:inset 2px 0 0 var(--sev-green)}
 
 .card{background:var(--surface-1);border:1px solid var(--line);border-radius:6px;
 padding:16px 20px;margin:12px 0}
@@ -433,12 +430,12 @@ padding:16px 20px;margin:12px 0}
 .badge{display:inline-flex;align-items:center;gap:7px;font:11px/1 var(--font-mono);
 letter-spacing:.10em;text-transform:uppercase;color:var(--ink-2)}
 .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-.badge.critical{color:var(--sev-red)}
-.badge.high{color:var(--ink-2)}
-.badge.high::before{background:var(--sev-red);opacity:.55}
-.badge.medium{color:var(--ink-2)}
-.badge.low,.badge.info{color:var(--ink-3)}
-.badge.low::before,.badge.info::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
+.badge.critical,.badge.high,.badge.medium,.badge.low{color:var(--ink-2)}
+.badge.critical::before,.badge.high::before{background:var(--sev-red)}
+.badge.medium::before{background:var(--sev-green)}
+.badge.low::before{background:none;box-shadow:inset 0 0 0 1px var(--sev-green)}
+.badge.info{color:var(--ink-3)}
+.badge.info::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
 
 code{font-family:var(--font-mono);font-size:12.5px;color:var(--ink);background:none;padding:0}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:2px;
@@ -446,36 +443,37 @@ padding:12px 14px;overflow:auto;font:12px/1.62 var(--font-mono);
 white-space:pre-wrap;word-break:break-word;color:var(--ink-2);margin:8px 0 12px}
 .kv{color:var(--ink-2);font-size:12.5px;margin:3px 0}
 .kv b{color:var(--ink);font-weight:700}
-.muted{color:var(--ink-3)}
+.muted{color:var(--ink-2)}
 .tag{font:10.5px/18px var(--font-mono);color:var(--ink-3);letter-spacing:.04em;
 border:1px solid var(--line);border-radius:2px;padding:0 6px;margin-left:10px;vertical-align:middle}
 footer{margin-top:64px;color:var(--ink-3);font-size:11.5px;line-height:1.8;
 border-top:1px solid var(--line);padding-top:16px;font-family:var(--font-mono)}
 
-/* 打印：白底黑字。套色层（绿/红错位）在纸上只会糊成脏边，整关；刻线窄带整条关掉 */
+/* 打印：更白的纸面、黑字。套色层（绿/红错位）与刻线窄带整关 */
 @page{margin:16mm}
 @media print{
 :root{--bg:#fff;--surface-1:#fff;--surface-2:#fff;
---ink:#0b0d12;--ink-2:#2b313b;--ink-3:#5a616e;
---line:rgba(11,13,18,.18);--line-strong:rgba(11,13,18,.5);
---plate:#0b0d12;--sev-red:#0b0d12}
-body{background:#fff;color:#0b0d12}
+--ink:#12141a;--ink-2:#2f343d;--ink-3:#5b616b;
+--line:rgba(18,20,26,.20);--line-strong:rgba(18,20,26,.50);
+--plate:#12141a;--fringe-g:#12141a;--fringe-r:#12141a;
+--sev-red:#12141a;--sev-green:#12141a}
+body{background:#fff;color:#12141a}
 .wrap{max-width:none;padding:0}
-.masthead{border-bottom-color:rgba(11,13,18,.5);color:#5a616e}
-.masthead b{color:#0b0d12}
+.masthead{border-bottom-color:rgba(18,20,26,.50);color:#5b616b}
+.masthead b{color:#12141a}
 .cover{min-height:0;padding-top:36px;break-after:page}
 .brand-word::before,.brand-word::after{display:none}
-.brand-rule{background:#0b0d12}
+.brand-rule{background:#12141a}
 .brand-rule::before,.brand-rule::after{display:none}
 .band{display:none}
-.card{background:#fff;border-color:rgba(11,13,18,.22);break-inside:avoid}
-pre{background:#f6f7f9;border-color:#d9d9de;color:#111}
-.sev.s-critical,.badge.critical{color:#0b0d12}
-.sev.s-critical i{background:#0b0d12}
-.sev.s-high i{background:#0b0d12;opacity:1}
-.sev.s-low i,.sev.s-info i,.badge.low::before,.badge.info::before{box-shadow:inset 0 0 0 1px #0b0d12}
-tbody tr.s-critical td:first-child{box-shadow:inset 2px 0 0 #0b0d12}
-tbody tr.s-high td:first-child{box-shadow:none}
+.card{background:#fff;border-color:rgba(18,20,26,.24);break-inside:avoid}
+pre{background:#fff;border-color:#cfd2d6;color:#12141a}
+.sev.s-critical,.sev.s-high,.sev.s-medium,.sev.s-low,.badge.critical,.badge.high,.badge.medium,.badge.low{color:#12141a}
+.sev.s-critical i,.sev.s-high i,.sev.s-medium i,.badge.critical::before,.badge.high::before,.badge.medium::before{background:#12141a}
+.sev.s-low i,.sev.s-info i,.badge.low::before,.badge.info::before{box-shadow:inset 0 0 0 1px #12141a}
+.sev.s-info,.badge.info{color:#12141a}
+tbody tr.s-critical td:first-child,tbody tr.s-high td:first-child,
+tbody tr.s-medium td:first-child,tbody tr.s-low td:first-child{box-shadow:inset 2px 0 0 #12141a}
 h2{break-after:avoid}
 tr{break-inside:avoid}
 }
