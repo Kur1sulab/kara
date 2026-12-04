@@ -1,0 +1,11 @@
+# 来源：engine-go/docs/parity-samples/api_direct_lan_stdout.txt（2026-11-18 留证，公开脱敏版）
+# 内容：单侧原始 stdout，逐行存档（空行已丢弃，Line 记原始行号便于回查）。
+# 口径：不归一化、不改字——这份 fixture 的价值就是历史判定原文；报告口径/等级/证据措辞被改字时能指到行。
+# 生成：go generate ./internal/parity（离线解析，不启 python、不联网）
+# 局限：目标站（127.0.0.1:18081 / 192.0.2.10:18082 等）已不存在，无法现跑对拍；
+#       它只能挡「判定措辞被无声改动」，不能当实时一致性证明。
+{"sample":"api_direct_lan","stream":"stdout","line":1,"message":"[*] API 文档/未授权探测: http://192.0.2.10:18082/land（27 个候选端点）"}
+{"sample":"api_direct_lan","stream":"stdout","line":2,"message":"[*] 站点基线: soft404（随机路径 → 200, 333B, text/html; charset=utf-8）"}
+{"sample":"api_direct_lan","stream":"stdout","line":3,"message":"[!] 该站存在 catch-all（soft404），已启用形态比对过滤——假阳性会被剔除"}
+{"sample":"api_direct_lan","stream":"stdout","line":4,"message":"[*] 探测完成：未发现暴露的 API 文档/运维端点（catch-all 过滤掉 26 条疑似）"}
+{"sample":"api_direct_lan","stream":"stdout","line":5,"message":"    -> C:\\<user>\\yata\\engine-go\\out\\http_192.0.2.10_18082_land\\api_unauth.json"}

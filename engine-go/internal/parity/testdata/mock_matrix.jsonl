@@ -1,0 +1,21 @@
+# 来源：engine-go/docs/parity-samples/mock_matrix_7scenarios.txt（2026-10-07 双引擎留证，公开脱敏版）
+# 内容：mock 靶站 7 个场景（soft404 / waf / loginredirect / empty / api404 / real / fppage）× 2 条流（api / paths），
+#       取留证的 py- 列作 golden；go- 列是同一次运行的对照，不入 fixture（它当时就与 py 列逐字相同）。
+# 口径：行尾落盘路径归一化为 `-> <out>`，判定措辞与计数不动。
+# 生成：go generate ./internal/parity（离线解析，不启 python、不联网）
+# 局限：这是「当时 Python 输出什么」的存档，不是「现在 Python 输出什么」。
+#       Python 引擎已不在仓库，本 fixture 守的是 Go 侧判定别漂；它不能证明某个外部 Python 实现今天仍一致。
+{"scenario":"soft404","stream":"api","message":"[*] 探测完成：未发现暴露的 API 文档/运维端点（catch-all 过滤掉 0 条疑似）"}
+{"scenario":"soft404","stream":"paths","message":"[+] 敏感路径探测完成（存活 0 个，另有 19 条被拒绝/跳转/基线过滤） -> <out>"}
+{"scenario":"waf","stream":"api","message":"[*] 探测完成：未发现暴露的 API 文档/运维端点（catch-all 过滤掉 0 条疑似）"}
+{"scenario":"waf","stream":"paths","message":"[+] 敏感路径探测完成（存活 0 个，另有 19 条被拒绝/跳转/基线过滤） -> <out>"}
+{"scenario":"loginredirect","stream":"api","message":"[*] 探测完成：未发现暴露的 API 文档/运维端点（catch-all 过滤掉 0 条疑似）"}
+{"scenario":"loginredirect","stream":"paths","message":"[+] 敏感路径探测完成（存活 0 个，另有 19 条被拒绝/跳转/基线过滤） -> <out>"}
+{"scenario":"empty","stream":"api","message":"[*] 探测完成：未发现暴露的 API 文档/运维端点（catch-all 过滤掉 0 条疑似）"}
+{"scenario":"empty","stream":"paths","message":"[+] 敏感路径探测完成（存活 0 个，另有 0 条被拒绝/跳转/基线过滤） -> <out>"}
+{"scenario":"api404","stream":"api","message":"[*] 探测完成：未发现暴露的 API 文档/运维端点（catch-all 过滤掉 1 条疑似）"}
+{"scenario":"api404","stream":"paths","message":"[+] 敏感路径探测完成（存活 0 个，另有 19 条被拒绝/跳转/基线过滤） -> <out>"}
+{"scenario":"real","stream":"api","message":"[+] 探测完成：5 个疑似命中，其中**存活复验通过 5 个**（catch-all 过滤掉 0 条）"}
+{"scenario":"real","stream":"paths","message":"[+] 敏感路径探测完成（存活 5 个，另有 0 条被拒绝/跳转/基线过滤） -> <out>"}
+{"scenario":"fppage","stream":"api","message":"[*] 探测完成：未发现暴露的 API 文档/运维端点（catch-all 过滤掉 0 条疑似）"}
+{"scenario":"fppage","stream":"paths","message":"[+] 敏感路径探测完成（存活 0 个，另有 0 条被拒绝/跳转/基线过滤） -> <out>"}

@@ -170,6 +170,14 @@ func Handler() http.Handler {
 				send(w, http.StatusNotFound, "text/html", "<html><body>404</body></html>")
 			}
 		case "fppage": // Go 靶站扩展：受控显式头，供指纹 parity（两引擎打同一站）
+			// 只有指纹页本身存在（"/" 与 "/index"），其余一律 404——这是留证里
+			// Python 侧 fppage 的语义（parity 样本 [fppage] 记的是「另有 0 条被过滤」：
+			// 19 条探测路径全 404，压根不进 alive/notes）。早先这里对所有子路径回 200，
+			// 会把 paths 判成 soft404 全量过滤（19 条），与留证对不上。
+			if sub != "/" && sub != "/index" {
+				send(w, http.StatusNotFound, "text/html", "<html><body>404</body></html>")
+				return
+			}
 			w.Header().Set("Server", "nginx")
 			w.Header().Set("X-Powered-By", "PHP/7.4")
 			send(w, http.StatusOK, "text/html; charset=utf-8", FpPageBody)
