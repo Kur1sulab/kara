@@ -332,8 +332,8 @@ const htmlHead = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Litmus 渗透测试报告 · run __RUN_ID__</title>
 <style>
-/* Wing 设计语言 v1（products-design/wing-language/tokens.css）：近黑底、ivory 正文、
-   1px 分隔线、数字等宽；彩色只有一处——封面那只翅膀。报告结构一个字段都没动，只换皮。 */
+/* Wing 设计语言（products-design/wing-language）：近黑底、ivory 正文、1px 分隔线、数字等宽；
+   彩色只有一处——字标的绿/红套色微偏。报告结构与字段一个没动，只换皮。 */
 :root{
 --wing-blue:#0000f2;--fringe-green:#79f200;--fringe-red:#f20000;
 --surface-0:#0b0d12;--surface-1:#11141b;--surface-2:#171b24;
@@ -348,24 +348,18 @@ font:14px/1.55 var(--font-body);font-variant-numeric:tabular-nums;
 -webkit-font-smoothing:antialiased}
 .wrap{max-width:1040px;margin:0 auto;padding:0 32px 72px}
 
-/* 封面：翅膀只出现这一次。尺寸 ≥320px（Full 档），套色层正好两层。
-   素材用原始蚀刻翅膀（网点/刻线都在），不要换回纯剪影——剪影 + color-dodge 会变成一块蓝。 */
+/* 封面：品牌位是产品自己的字标（KARA），套色偏移落在字上——
+   借用的是「错版套色」这个手法，不复制 Hermes 的翅膀图形（见 DESIGN-LANGUAGE.md §1）。 */
 .cover{padding:56px 0 32px;border-bottom:1px solid var(--line)}
-.wing{position:relative;isolation:isolate;color:var(--wing-blue);
-width:min(360px,60%);aspect-ratio:1008.72/433.61;
-/* 45° 旋转后的翅膀会溢出这个盒子（下方约 30%），留出等量空白再排标题，别压住 kicker。 */
-margin:0 0 calc(min(360px,60%) * .30);
---wing-mask:__WING__}
-.wing>*{position:absolute;top:45.957%;left:48.262%;width:50.142%;
-aspect-ratio:78.1/156.92;background:currentColor;rotate:45deg;translate:-50% -50%;
--webkit-mask:var(--wing-mask) center/contain no-repeat;
-mask:var(--wing-mask) center/contain no-repeat;
--webkit-mask-mode:luminance;mask-mode:luminance}
-.wing>:nth-child(n+2){opacity:.45;mix-blend-mode:color-dodge}
-.wing>:nth-child(2){top:calc(45.957% + 1.296%);left:calc(48.262% + .558%);
-background:var(--fringe-green)}
-.wing>:nth-child(3){top:calc(45.957% - .862%);left:calc(48.262% - .928%);
-background:var(--fringe-red)}
+.brand{display:flex;align-items:center;gap:16px;margin:0 0 34px}
+.brand-word{position:relative;display:inline-block;font-weight:700;line-height:1;
+text-transform:uppercase;letter-spacing:.08em;color:var(--ink);font-size:30px}
+.brand-word::before,.brand-word::after{content:attr(data-word);position:absolute;inset:0;
+opacity:.18;mix-blend-mode:screen;pointer-events:none;translate:1px 0}
+.brand-word::before{color:var(--fringe-green)}
+.brand-word::after{color:var(--fringe-red);translate:-1px 0}
+.brand-rule{flex:0 0 96px;height:1px;background:var(--wing-blue);
+box-shadow:1px 0 0 rgba(121,242,0,.55),-1px 0 0 rgba(242,0,0,.55)}
 .kicker{font:11px/1 var(--font-mono);text-transform:uppercase;letter-spacing:.12em;
 color:var(--ink-3);margin:0 0 14px}
 h1{font-size:30px;font-weight:700;line-height:1.15;margin:0 0 14px;color:var(--ink)}
@@ -412,8 +406,7 @@ border:1px solid var(--line);border-radius:2px;padding:1px 6px;margin-left:8px}
 footer{margin-top:56px;color:var(--ink-3);font-size:12px;
 border-top:1px solid var(--line);padding-top:16px;font-family:var(--font-mono)}
 
-/* 打印/导出 PDF：反相成白底黑字。翅膀留品牌蓝（白纸可读），
-   绿/红套色靠 color-dodge 混合，纸面上会糊成脏边，打印时关掉只留剪影。 */
+/* 打印/导出 PDF：反相成白底黑字。品牌字标在纸上保持蓝，套色微偏在纸上会变脏边，关掉。 */
 @page{margin:16mm}
 @media print{
 :root{--surface-0:#fff;--surface-1:#fff;--surface-2:#fff;
@@ -421,14 +414,10 @@ border-top:1px solid var(--line);padding-top:16px;font-family:var(--font-mono)}
 --line:rgba(11,13,18,.16);--line-strong:rgba(11,13,18,.45)}
 body{background:#fff;color:#0b0d12}
 .wrap{max-width:none;padding:0}
-/* 纸面上不用 mask：PDF 走矢量通道，mask 会被栅格化成低分辨率蒙版，羽缘细缝
-   糊成一团色块（实测）。改成把同一份剪影的蓝色 SVG 当背景图铺上去，旋转角与
-   盒子比例不变，输出是矢量的。套色层关掉：color-dodge 在纸上会糊成脏边。
-   print 默认 economy 会丢背景色，必须显式 exact。 */
-.wing{color:#0000f2;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.wing>*{background:none;background-image:__WING_BLUE__;background-size:contain;
-background-repeat:no-repeat;background-position:center;-webkit-mask:none;mask:none}
-.wing>:nth-child(n+2){display:none}
+.brand-word{color:#0000f2}
+.brand-word::before,.brand-word::after{display:none}
+.brand-rule{background:#0000f2;box-shadow:none}
+/* print 默认 economy 会丢背景色，必须显式 exact。 */
 .card{background:#fff;border-color:rgba(11,13,18,.16);break-inside:avoid}
 pre{background:#f6f7f9;border-color:#ddd;color:#111}
 .critical{color:#b00000}.high{color:#b00000}
@@ -464,10 +453,10 @@ func RenderHTML(res *Result) string {
 	c := cnt(fs)
 	var out []string
 
-	head := fillWing(strings.ReplaceAll(htmlHead, "__RUN_ID__", fmt.Sprint(m.RunID)))
+	head := strings.ReplaceAll(htmlHead, "__RUN_ID__", fmt.Sprint(m.RunID))
 	out = append(out, head)
 	out = append(out, `<header class="cover">`)
-	out = append(out, wingMarkup)
+	out = append(out, `<div class="brand"><span class="brand-word" data-word="KARA">KARA</span><div class="brand-rule"></div></div>`)
 	out = append(out, `<div class="kicker">Kara · engine-go · litmus</div>`)
 	out = append(out, "<h1>Litmus 内网渗透测试报告</h1>")
 	out = append(out, fmt.Sprintf(
