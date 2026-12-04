@@ -126,7 +126,7 @@ engine-go/
 ├── report/           # 资产档案 + 证据包
 ├── mockweb/          # httptest 本地靶站，跟 tests/mock_server.py 对齐
 ├── jsonx/            # JSON 序列化小工具
-├── internal/parity/  # 已退役的 Python 对照桥（保留编译兼容，运行时 skip）
+├── internal/parity/  # 离线 JSONL golden 对拍（含缺记录/字段漂移反向用例）
 ├── docs/             # 历史评审记录（REVIEW-c*.md）与 parity 样本
 └── testdata/         # 测试 fixture
 ```
@@ -143,10 +143,14 @@ go build ./...    # 编译检查
 单测全程零外网：所有 HTTP 交互打 `httptest` 本地靶站，DNS 查询用注入的解析器桩或
 `127.0.0.1` 字面量，不会真的发出去。
 
-关于 Python↔Go 对照（parity）：早期为了确认移植没走样，Go 侧会拿同一份输入把 Python
-和 Go 各跑一遍、逐字节比对。桥接代码还在 `internal/parity`，但 Python 版引擎已经不随
-仓库发布，对照没了对象，`parity.RunPy` 现在直接 `t.Skip`——不会伪造一个「比对通过」。
-历史实测样本留在 `docs/parity-samples/`，当行为参考可以，别当成还在跑的用例。
+关于 Python↔Go 对照（parity）：当前 CI 使用 `internal/parity/testdata/` 中的离线
+JSONL golden fixture，逐条比较记录、字段和顺序；测试同时覆盖完全一致、缺记录和字段漂移，
+因此反向用例不会把断言写成假绿。fixture 来源标注在文件头：由
+`docs/parity-samples/mock_matrix_7scenarios.txt`（2026-10-07 的历史 Python↔Go stdout
+留证）归一化而来。它不启动 Python、不联网，也不重新执行历史引擎，所以能守住已存档行为，
+但不能证明当前 Python 实现仍与 Go 一致；新增行为应先补充双方留证再更新 fixture。旧的
+`RunPy` 兼容调用仍会明确 skip（它们依赖仓库已移除的 Python 引擎），不属于离线 golden
+对拍。
 
 只跑某一块：
 
