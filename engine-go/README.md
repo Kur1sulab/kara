@@ -143,14 +143,21 @@ go build ./...    # 编译检查
 单测全程零外网：所有 HTTP 交互打 `httptest` 本地靶站，DNS 查询用注入的解析器桩或
 `127.0.0.1` 字面量，不会真的发出去。
 
-关于 Python↔Go 对照（parity）：当前 CI 使用 `internal/parity/testdata/` 中的离线
-JSONL golden fixture，逐条比较记录、字段和顺序；测试同时覆盖完全一致、缺记录和字段漂移，
-因此反向用例不会把断言写成假绿。fixture 来源标注在文件头：由
-`docs/parity-samples/mock_matrix_7scenarios.txt`（2026-10-07 的历史 Python↔Go stdout
-留证）归一化而来。它不启动 Python、不联网，也不重新执行历史引擎，所以能守住已存档行为，
-但不能证明当前 Python 实现仍与 Go 一致；新增行为应先补充双方留证再更新 fixture。旧的
-`RunPy` 兼容调用仍会明确 skip（它们依赖仓库已移除的 Python 引擎），不属于离线 golden
-对拍。
+关于 Python↔Go 对照（parity）：CI 使用 `internal/parity/testdata/` 中的离线 JSONL
+golden fixture，逐条比较记录、字段和顺序；测试同时覆盖完全一致、缺记录和字段漂移，
+因此反向用例不会把断言写成假绿。
+
+- **golden 从哪来**：`docs/parity-samples/` 的历史留证，经 `go generate ./internal/parity`
+  解析成 JSONL（转换口径在 `normalize.go`，生成器在 `internal/parity/gen/`）。
+  `TestParityFixturesAreDerivedFromArchive` 逐字节回放留证，手改 fixture 即红。
+- **现跑对什么**：`TestParityGoMatchesArchivedPython` 用 mockweb 回环重放 7 个场景，
+  把当前 Go 的 api / paths 判定行与 2026-10-07 的 Python 留证逐条比对。不联网、不启动
+  Python 进程。
+- **边界**：golden 是历史存档，不是本次重新执行 Python 的产物。它证明「Go 当前输出 =
+  当年 Python 输出」，**不能**证明某个外部 Python 实现今天仍一致。新增行为先补双方留证，
+  再重新生成 fixture。
+- 包里已经没有跑 Python 的入口（`RunPy` 已删除）；`netutil` 的私网全集真值、
+  `mockweb` 的常量存档也都是离线文件，不依赖解释器。
 
 只跑某一块：
 

@@ -1,0 +1,77 @@
+# 来源：engine-go/docs/parity-samples/api_r302_stdout.txt（2026-11-18 留证，公开脱敏版）
+# 内容：单侧原始 stdout，逐行存档（空行已丢弃，Line 记原始行号便于回查）。
+# 口径：不归一化、不改字——这份 fixture 的价值就是历史判定原文；报告口径/等级/证据措辞被改字时能指到行。
+# 生成：go generate ./internal/parity（离线解析，不启 python、不联网）
+# 局限：目标站（127.0.0.1:18081 / 192.0.2.10:18082 等）已不存在，无法现跑对拍；
+#       它只能挡「判定措辞被无声改动」，不能当实时一致性证明。
+{"sample":"api_r302","stream":"stdout","line":1,"message":"[*] API 文档/未授权探测: http://127.0.0.1:18081/r302（27 个候选端点）"}
+{"sample":"api_r302","stream":"stdout","line":2,"message":"[*] 站点基线: soft404（随机路径 → 200, 355B, text/html; charset=utf-8）"}
+{"sample":"api_r302","stream":"stdout","line":3,"message":"[!] 该站存在 catch-all（soft404），已启用形态比对过滤——假阳性会被剔除"}
+{"sample":"api_r302","stream":"stdout","line":4,"message":"[!] 中危  命中 Swagger UI                         /swagger-ui.html  (body 含 swagger-ui) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":5,"message":"[!] 中危  命中 Swagger UI                         /swagger-ui/index.html  (body 含 swagger-ui) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":6,"message":"[!] 中危  命中 Swagger 资源列表                       /swagger-resources  (body 含 swagger) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":7,"message":"[!] 中危  命中 Swagger API-Docs (v2)              /v2/api-docs  (body 含 \"swagger\", \"paths\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":8,"message":"[!] 中危  命中 OpenAPI 3 文档                       /v3/api-docs  (body 含 \"openapi\", \"paths\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":9,"message":"[!] 中危  命中 API 文档                             /api-docs  (body 含 \"swagger\", \"openapi\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":10,"message":"[!] 低危  命中 ReDoc 文档                           /redoc  (body 含 redoc) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":11,"message":"[!] 中危  命中 Spring Boot Actuator               /actuator  (body 含 \"_links\", \"href\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":12,"message":"[!] 高危  命中 Actuator env（含配置/口令）               /actuator/env  (body 含 \"propertysources\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":13,"message":"[!] 低危  命中 Actuator health                    /actuator/health  (body 含 \"status\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":14,"message":"[!] 中危  命中 Actuator mappings（全路由）             /actuator/mappings  (body 含 \"mappings\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":15,"message":"[!] 中危  命中 Actuator beans                     /actuator/beans  (body 含 \"beans\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":16,"message":"[!] 高危  命中 Heapdump（可提取凭据）                    /actuator/heapdump  (body 含 java profile) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":17,"message":"[!] 中危  命中 Druid 监控台                          /druid/index.html  (body 含 druid) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":18,"message":"[!] 高危  命中 Druid 会话（含登录态）                     /druid/websession.json  (body 含 \"result\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":19,"message":"[!] 中危  命中 Druid SQL 监控                       /druid/sql.json  (body 含 \"result\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":20,"message":"[!] 中危  命中 GraphQL 端点                         /graphql  (body 含 \"errors\", \"data\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":21,"message":"[!] 中危  命中 GraphiQL 交互台                       /graphiql  (body 含 graphiql) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":22,"message":"[!] 中危  命中 Eureka 注册中心                        /eureka/apps  (body 含 <applications) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":23,"message":"[!] 中危  命中 Nacos 控制台                          /nacos/  (body 含 nacos) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":24,"message":"[!] 高危  命中 Nacos 用户接口（CVE-2021-29441）         /nacos/v1/auth/users  (body 含 username, \"pageitems\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":25,"message":"[!] 中危  命中 Consul 成员列表                        /v1/agent/members  (body 含 \"member\") → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":26,"message":"[!] 中危  命中 H2 数据库控制台                          /h2-console  (body 含 h2-console) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":27,"message":"[!] 中危  命中 Go pprof 调试面                       /debug/pprof/  (body 含 pprof) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":28,"message":"[!] 低危  命中 Prometheus 指标                      /metrics  (body 含 # help) → 存活✓"}
+{"sample":"api_r302","stream":"stdout","line":29,"message":"[*] 取证模式：为 25 个存活命中落盘存证"}
+{"sample":"api_r302","stream":"stdout","line":30,"message":"      存证 /actuator/env -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\actuator_env"}
+{"sample":"api_r302","stream":"stdout","line":31,"message":"      存证 /actuator/heapdump -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\actuator_heapdump"}
+{"sample":"api_r302","stream":"stdout","line":32,"message":"      存证 /druid/websession.json -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\druid_websession_json"}
+{"sample":"api_r302","stream":"stdout","line":33,"message":"      存证 /nacos/v1/auth/users -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\nacos_v1_auth_users"}
+{"sample":"api_r302","stream":"stdout","line":34,"message":"      存证 /swagger-ui.html -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\swagger_ui_html"}
+{"sample":"api_r302","stream":"stdout","line":35,"message":"      存证 /swagger-ui/index.html -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\swagger_ui_index_html"}
+{"sample":"api_r302","stream":"stdout","line":36,"message":"      存证 /swagger-resources -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\swagger_resources"}
+{"sample":"api_r302","stream":"stdout","line":37,"message":"      存证 /v2/api-docs -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\v2_api_docs"}
+{"sample":"api_r302","stream":"stdout","line":38,"message":"      存证 /v3/api-docs -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\v3_api_docs"}
+{"sample":"api_r302","stream":"stdout","line":39,"message":"      存证 /api-docs -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\api_docs"}
+{"sample":"api_r302","stream":"stdout","line":40,"message":"      存证 /actuator -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\actuator"}
+{"sample":"api_r302","stream":"stdout","line":41,"message":"      存证 /actuator/mappings -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\actuator_mappings"}
+{"sample":"api_r302","stream":"stdout","line":42,"message":"      存证 /actuator/beans -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\actuator_beans"}
+{"sample":"api_r302","stream":"stdout","line":43,"message":"      存证 /druid/index.html -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\druid_index_html"}
+{"sample":"api_r302","stream":"stdout","line":44,"message":"      存证 /druid/sql.json -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\druid_sql_json"}
+{"sample":"api_r302","stream":"stdout","line":45,"message":"      存证 /graphql -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\graphql"}
+{"sample":"api_r302","stream":"stdout","line":46,"message":"      存证 /graphiql -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\graphiql"}
+{"sample":"api_r302","stream":"stdout","line":47,"message":"      存证 /eureka/apps -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\eureka_apps"}
+{"sample":"api_r302","stream":"stdout","line":48,"message":"      存证 /nacos/ -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\nacos"}
+{"sample":"api_r302","stream":"stdout","line":49,"message":"      存证 /v1/agent/members -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\v1_agent_members"}
+{"sample":"api_r302","stream":"stdout","line":50,"message":"      存证 /h2-console -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\h2_console"}
+{"sample":"api_r302","stream":"stdout","line":51,"message":"      存证 /debug/pprof/ -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\debug_pprof"}
+{"sample":"api_r302","stream":"stdout","line":52,"message":"      存证 /redoc -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\redoc"}
+{"sample":"api_r302","stream":"stdout","line":53,"message":"      存证 /actuator/health -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\actuator_health"}
+{"sample":"api_r302","stream":"stdout","line":54,"message":"      存证 /metrics -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\evidence\\127.0.0.1_18081\\metrics"}
+{"sample":"api_r302","stream":"stdout","line":55,"message":"[+] 探测完成：25 个疑似命中，其中**存活复验通过 25 个**（catch-all 过滤掉 1 条）"}
+{"sample":"api_r302","stream":"stdout","line":56,"message":"      [存活][高] Actuator env（含配置/口令）  /actuator/env"}
+{"sample":"api_r302","stream":"stdout","line":57,"message":"      [存活][高] Heapdump（可提取凭据）  /actuator/heapdump"}
+{"sample":"api_r302","stream":"stdout","line":58,"message":"      [存活][高] Druid 会话（含登录态）  /druid/websession.json"}
+{"sample":"api_r302","stream":"stdout","line":59,"message":"      [存活][高] Nacos 用户接口（CVE-2021-29441）  /nacos/v1/auth/users"}
+{"sample":"api_r302","stream":"stdout","line":60,"message":"      [存活][中] Swagger UI  /swagger-ui.html"}
+{"sample":"api_r302","stream":"stdout","line":61,"message":"      [存活][中] Swagger UI  /swagger-ui/index.html"}
+{"sample":"api_r302","stream":"stdout","line":62,"message":"      [存活][中] Swagger 资源列表  /swagger-resources"}
+{"sample":"api_r302","stream":"stdout","line":63,"message":"      [存活][中] Swagger API-Docs (v2)  /v2/api-docs"}
+{"sample":"api_r302","stream":"stdout","line":64,"message":"      [存活][中] OpenAPI 3 文档  /v3/api-docs"}
+{"sample":"api_r302","stream":"stdout","line":65,"message":"      [存活][中] API 文档  /api-docs"}
+{"sample":"api_r302","stream":"stdout","line":66,"message":"      [存活][中] Spring Boot Actuator  /actuator"}
+{"sample":"api_r302","stream":"stdout","line":67,"message":"      [存活][中] Actuator mappings（全路由）  /actuator/mappings"}
+{"sample":"api_r302","stream":"stdout","line":68,"message":"      [存活][中] Actuator beans  /actuator/beans"}
+{"sample":"api_r302","stream":"stdout","line":69,"message":"      [存活][中] Druid 监控台  /druid/index.html"}
+{"sample":"api_r302","stream":"stdout","line":70,"message":"      [存活][中] Druid SQL 监控  /druid/sql.json"}
+{"sample":"api_r302","stream":"stdout","line":71,"message":"    -> C:\\<user>\\yata\\engine-go\\out\\http_127.0.0.1_18081_r302\\api_unauth.json"}

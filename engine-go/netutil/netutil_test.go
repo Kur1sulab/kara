@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Kur1sulab/kara/engine-go/internal/parity"
 )
 
 // ── fetch ──
@@ -173,67 +171,44 @@ func TestCheckHTTPURLRules(t *testing.T) {
 	}
 }
 
-// TestIPBlockedMatchesPython 动态 python 探针：逐 IP 对照本机 python ipaddress
-// 的 is_private/is_loopback/is_link_local/is_reserved 联合判定，钉死全集语义。
-// 版本口径：Go 表按 CPython 3.13 实现（CI runner/未来运行时）；3.8 在
-// 192.0.0.8-192.0.0.255 / 2002::/16 / 64:ff9b:1::/48 / 3fff::/20 上更宽松——
-// 探针对版本差异段按 python 版本跳过（<3.9 跳过），口径记录于 docs/PARITY.md ④。
+// TestIPBlockedMatchesPython 静态对拍：真值取自 CPython ipaddress 的存档
+// （testdata/python_ip_private.json，口径与录制方式写在文件内的 _provenance）。
+// 测试只读这份 JSON，不再启动 Python 进程——Python 引擎已不在仓库，
+// 留一份「当时 Python 怎么判」的真值，比每次去猜解释器版本可靠。
+// 覆盖：IPv4 私网/回环/链路本地/保留/基准测试段 + IPv6 回环/ULA/链路本地/文档段。
 func TestIPBlockedMatchesPython(t *testing.T) {
-	pyVer := strings.TrimSpace(parity.RunPy(t, `import sys; print("%d.%d" % sys.version_info[:2])`))
-	major, minor := 3, 8
-	if _, err := fmt.Sscanf(pyVer, "%d.%d", &major, &minor); err != nil {
-		t.Logf("python 版本解析失败（%q），按 3.8 口径处理", pyVer)
+	raw, err := os.ReadFile(filepath.Join("testdata", "python_ip_private.json"))
+	if err != nil {
+		t.Fatalf("读真值存档: %v", err)
 	}
-	versionDiffSegments := map[string]bool{
-		"192.0.0.8": true, // 3.8: 192.0.0.0/29 不含 → False；3.13: /24 → True
-		"2002::1":   true, // 3.8: 不在私网/保留 → False；3.13: 2002::/16 → True
+	var doc struct {
+		Provenance map[string]string `json:"_provenance"`
+		Expect     map[string]*bool  `json:"expect"`
 	}
-	ips := []string{
-		"0.0.0.0", "10.0.0.1", "127.0.0.1", "169.254.1.1", "172.16.5.5",
-		"192.0.0.1", "192.0.0.8", "192.0.0.170", "192.0.2.1", "192.168.1.1",
-		"198.18.0.1", "198.51.100.7", "203.0.113.9", "240.0.0.1",
-		"255.255.255.255", "8.8.8.8", "1.2.3.4", "100.64.0.1",
-		"::1", "::", "::ffff:127.0.0.1", "fe80::1", "fc00::1", "fd00::1",
-		"2001:db8::1", "2001:2::75", "100::1", "101::1", "ff00::1",
-		"2002::1", "2606:4700::1111",
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("真值存档解析失败: %v", err)
 	}
-	args := append([]string{`
-import ipaddress, json, sys
-out = {}
-for s in sys.argv[1:]:
-    try:
-        ip = ipaddress.ip_address(s)
-        out[s] = bool(ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved)
-    except ValueError:
-        out[s] = None
-print(json.dumps(out))
-`}, ips...)
-	out := parity.RunPy(t, args[0], args[1:]...)
-	var py map[string]bool
-	t.Helper()
-	if err := jsonUnmarshalInto(out, &py); err != nil {
-		t.Fatalf("python 探针输出解析失败: %v\n%s", err, out)
+	if doc.Provenance["python"] == "" {
+		t.Fatal("真值存档缺 _provenance.python：来源不明的对拍等于没对拍")
 	}
-	// 版本口径（见函数注释）：python <3.11 跳过版本差异段对照——私网表安全回移
-	// 随 3.9.14/3.10.7/3.11.0 落地，runner 预装的 3.9.13/3.10.0-6 仍是旧口径；
-	// 保守按 <3.11 全跳（仅少验 192.0.0.8 / 2002::1 两段极端保留地址）。
-	skipDiff := major < 3 || minor < 11
-	for _, s := range ips {
-		if skipDiff && versionDiffSegments[s] {
-			t.Logf("跳过版本差异段 %s（python %s 口径与 Go 3.13 口径不同，见 PARITY.md ④）", s, pyVer)
-			continue
-		}
+	// 条目数钉死：删条目就是放水，加地址必须重录真值（当前 31 条 = 原探针清单原样冻结）。
+	const wantEntries = 31
+	if len(doc.Expect) != wantEntries {
+		t.Fatalf("真值表 %d 条，应为 %d 条（删条目 = 放水）", len(doc.Expect), wantEntries)
+	}
+	for s, want := range doc.Expect {
 		a, err := netip.ParseAddr(s)
 		if err != nil {
-			t.Fatalf("Go 解析 %s 失败: %v", s, err)
+			if want == nil {
+				continue // Python 侧同样解析不了（占位符地址），两边一致
+			}
+			t.Fatalf("Go 解析 %s 失败，但真值给了判定: %v", s, err)
 		}
-		got := ipBlocked(a)
-		want, ok := py[s]
-		if !ok {
-			t.Fatalf("python 侧无法解析 %s（探针表需修正）", s)
+		if want == nil {
+			t.Fatalf("Python 侧解析不了 %s，但 Go 能——探针表需修正", s)
 		}
-		if got != want {
-			t.Errorf("ip %s: Go blocked=%v, Python=%v —— 私网全集表与 Python 分叉", s, got, want)
+		if got := ipBlocked(a); got != *want {
+			t.Errorf("ip %s: Go blocked=%v, Python=%v —— 私网全集表与 Python 分叉", s, got, *want)
 		}
 	}
 }

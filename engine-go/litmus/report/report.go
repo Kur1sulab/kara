@@ -332,41 +332,110 @@ const htmlHead = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Litmus 渗透测试报告 · run __RUN_ID__</title>
 <style>
-:root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--fg:#e6e8ee;--dim:#9aa3b2;
---critical:#ff5d52;--high:#ff9f45;--medium:#ffd166;--low:#6ea8fe;--info:#9aa3b2;}
+/* Wing 设计语言 v1（products-design/wing-language/tokens.css）：近黑底、ivory 正文、
+   1px 分隔线、数字等宽；彩色只有一处——封面那只翅膀。报告结构一个字段都没动，只换皮。 */
+:root{
+--wing-blue:#0000f2;--fringe-green:#79f200;--fringe-red:#f20000;
+--surface-0:#0b0d12;--surface-1:#11141b;--surface-2:#171b24;
+--ink:#f2f2f2;--ink-2:#a8b0be;--ink-3:#6b7385;
+--line:rgba(242,242,242,.12);--line-strong:rgba(242,242,242,.28);
+--font-body:-apple-system,"Helvetica Neue",system-ui,"PingFang SC",sans-serif;
+--font-mono:ui-monospace,"JetBrains Mono",Menlo,monospace;
+--ease-settle:cubic-bezier(.2,.8,.2,1);}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);
-font:15px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
-.wrap{max-width:1080px;margin:0 auto;padding:32px 20px 80px}
-h1{font-size:26px;margin:0 0 6px}
-h2{font-size:20px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-h3{font-size:17px;margin:26px 0 10px}
-h4{font-size:15px;margin:22px 0 8px}
-.meta{color:var(--dim);font-size:13px}
-.meta code{color:#cbd5e1}
-table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px}
-th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
-th{background:#1d222b;font-weight:600}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;
-padding:16px 18px;margin:14px 0}
-.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;
-font-weight:700;color:#111}
-.critical{background:var(--critical)}.high{background:var(--high)}
-.medium{background:var(--medium)}.low{background:var(--low)}.info{background:var(--info)}
-pre{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:12px;
-overflow:auto;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;
-white-space:pre-wrap;word-break:break-word;color:#cfd6e4}
-.kv{color:var(--dim);font-size:13px;margin:2px 0}
-.kv b{color:var(--fg);font-weight:600}
-.muted{color:var(--dim)}
-.tag{font-size:12px;color:var(--dim);border:1px solid var(--line);
-border-radius:6px;padding:1px 6px;margin-left:6px}
-footer{margin-top:50px;color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
-@media print{body{background:#fff;color:#111}.card{background:#fff;border-color:#ddd}
-pre{background:#f6f7f9;color:#111}th{background:#eee}}
+body{margin:0;background:var(--surface-0);color:var(--ink);
+font:14px/1.55 var(--font-body);font-variant-numeric:tabular-nums;
+-webkit-font-smoothing:antialiased}
+.wrap{max-width:1040px;margin:0 auto;padding:0 32px 72px}
+
+/* 封面：翅膀只出现这一次。尺寸 ≥96px，套色层正好两层。 */
+.cover{padding:56px 0 32px;border-bottom:1px solid var(--line)}
+.wing{position:relative;isolation:isolate;color:var(--wing-blue);
+width:min(260px,50%);aspect-ratio:1008.72/433.61;
+/* 45° 旋转后的翅膀会溢出这个盒子（下方约 77px），留出等量空白再排标题，别压住 kicker。 */
+margin:0 0 calc(min(260px,50%) * .30);
+--wing-mask:__WING__}
+.wing>*{position:absolute;top:45.957%;left:48.262%;width:50.142%;
+aspect-ratio:78.1/156.92;background:currentColor;rotate:45deg;translate:-50% -50%;
+-webkit-mask:var(--wing-mask) center/contain no-repeat;
+mask:var(--wing-mask) center/contain no-repeat;
+-webkit-mask-mode:luminance;mask-mode:luminance}
+.wing>:nth-child(n+2){opacity:.45;mix-blend-mode:color-dodge}
+.wing>:nth-child(2){top:calc(45.957% + 1.296%);left:calc(48.262% + .558%);
+background:var(--fringe-green)}
+.wing>:nth-child(3){top:calc(45.957% - .862%);left:calc(48.262% - .928%);
+background:var(--fringe-red)}
+.kicker{font:11px/1 var(--font-mono);text-transform:uppercase;letter-spacing:.12em;
+color:var(--ink-3);margin:0 0 14px}
+h1{font-size:30px;font-weight:700;line-height:1.15;margin:0 0 14px;color:var(--ink)}
+.meta{color:var(--ink-2);font:12.5px/1.8 var(--font-mono);letter-spacing:.01em}
+.meta code{color:var(--ink)}
+
+h2{font-size:16px;font-weight:700;margin:44px 0 12px;padding-bottom:8px;
+border-bottom:1px solid var(--line)}
+h3{font-size:14px;font-weight:600;margin:26px 0 10px;color:var(--ink-2)}
+h4{font-size:13.5px;font-weight:600;margin:0 0 10px;color:var(--ink)}
+
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
+th,td{padding:7px 12px;text-align:left;vertical-align:top;
+border-bottom:1px solid var(--line)}
+th{font-size:12px;font-weight:600;color:var(--ink-2);
+border-bottom:1px solid var(--line-strong)}
+tr:last-child td{border-bottom:1px solid var(--line)}
+td{color:var(--ink)}
+td code,th code{font-family:var(--font-mono);font-size:12px}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:6px;
+padding:16px 20px;margin:12px 0}
+.card table{margin:0}
+.badge{display:inline-block;padding:1px 8px;border-radius:2px;
+font:11px/18px var(--font-mono);letter-spacing:.04em;
+border:1px solid var(--line-strong);color:var(--ink);background:none;
+vertical-align:middle}
+.critical{color:#ff6b6b;border-color:rgba(242,0,0,.60);background:rgba(242,0,0,.10)}
+.high{color:#ff9b9b;border-color:rgba(242,0,0,.36)}
+.medium{color:var(--ink);border-color:var(--line-strong)}
+.low{color:var(--ink-2);border-color:var(--line)}
+.info{color:var(--ink-3);border-color:var(--line);border-style:dashed}
+
+code{font-family:var(--font-mono);font-size:12.5px;color:var(--ink);
+background:none;padding:0}
+pre{background:var(--surface-0);border:1px solid var(--line);border-radius:2px;
+padding:12px 14px;overflow:auto;font:12px/1.6 var(--font-mono);
+white-space:pre-wrap;word-break:break-word;color:var(--ink-2);margin:8px 0 12px}
+.kv{color:var(--ink-2);font-size:12.5px;margin:3px 0}
+.kv b{color:var(--ink);font-weight:600}
+.muted{color:var(--ink-3)}
+td.num{text-align:right;font-family:var(--font-mono)}
+.tag{font:11px/18px var(--font-mono);color:var(--ink-3);
+border:1px solid var(--line);border-radius:2px;padding:1px 6px;margin-left:8px}
+footer{margin-top:56px;color:var(--ink-3);font-size:12px;
+border-top:1px solid var(--line);padding-top:16px;font-family:var(--font-mono)}
+
+/* 打印/导出 PDF：反相成白底黑字。翅膀留品牌蓝（白纸可读），
+   绿/红套色靠 color-dodge 混合，纸面上会糊成脏边，打印时关掉只留剪影。 */
+@page{margin:16mm}
+@media print{
+:root{--surface-0:#fff;--surface-1:#fff;--surface-2:#fff;
+--ink:#0b0d12;--ink-2:#333a44;--ink-3:#6b7385;
+--line:rgba(11,13,18,.16);--line-strong:rgba(11,13,18,.45)}
+body{background:#fff;color:#0b0d12}
+.wrap{max-width:none;padding:0}
+/* 纸面上不用 mask：PDF 走矢量通道，mask 会被栅格化成低分辨率蒙版，羽缘细缝
+   糊成一团色块（实测）。改成把同一份剪影的蓝色 SVG 当背景图铺上去，旋转角与
+   盒子比例不变，输出是矢量的。套色层关掉：color-dodge 在纸上会糊成脏边。
+   print 默认 economy 会丢背景色，必须显式 exact。 */
+.wing{color:#0000f2;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.wing>*{background:none;background-image:__WING_BLUE__;background-size:contain;
+background-repeat:no-repeat;background-position:center;-webkit-mask:none;mask:none}
+.wing>:nth-child(n+2){display:none}
+.card{background:#fff;border-color:rgba(11,13,18,.16);break-inside:avoid}
+pre{background:#f6f7f9;border-color:#ddd;color:#111}
+.critical{color:#b00000}.high{color:#b00000}
+h2{break-after:avoid}
+tr{break-inside:avoid}
+}
 </style></head><body><div class="wrap">
 `
-
 const htmlTail = `<footer>
 本报告由 Litmus 自动生成。判定纪律：只写已复现事实，推演内容标注【推演】；
 未测项在「覆盖情况」中单列原因。报告中凭据一律打码，完整值见 evidence/ 原始文件。
@@ -394,19 +463,24 @@ func RenderHTML(res *Result) string {
 	c := cnt(fs)
 	var out []string
 
-	out = append(out, strings.ReplaceAll(htmlHead, "__RUN_ID__", fmt.Sprint(m.RunID)))
+	head := fillWing(strings.ReplaceAll(htmlHead, "__RUN_ID__", fmt.Sprint(m.RunID)))
+	out = append(out, head)
+	out = append(out, `<header class="cover">`)
+	out = append(out, wingMarkup)
+	out = append(out, `<div class="kicker">Kara · engine-go · litmus</div>`)
 	out = append(out, "<h1>Litmus 内网渗透测试报告</h1>")
 	out = append(out, fmt.Sprintf(
-		`<div class="meta">运行编号 <code>%d</code> · 生成时间 %s · 强度 <code>%s</code> （端口 %s / 并发 %s） · 耗时 %ss</div>`,
+		`<div class="meta">运行编号 <code>%d</code> · 生成时间 %s · 强度 <code>%s</code>（端口 %s / 并发 %s） · 耗时 %ss</div>`,
 		m.RunID, esc(m.Time), esc(s(m.Intensity)), esc(s(m.Ports)), esc(s(m.Threads)), pyFloat(m.Elapsed)))
+	out = append(out, `</header>`)
 
 	out = append(out, "<h2>一、结论摘要</h2>")
 	out = append(out, `<div class="card"><table><tr><th>等级</th><th>数量</th></tr>`)
 	for _, sv := range model.Severities {
-		out = append(out, fmt.Sprintf(`<tr><td><span class="badge %s">%s</span></td><td>%d</td></tr>`,
+		out = append(out, fmt.Sprintf(`<tr><td><span class="badge %s">%s</span></td><td class="num">%d</td></tr>`,
 			sv, model.SevCN[sv], c[sv]))
 	}
-	out = append(out, fmt.Sprintf(`<tr><td><b>合计</b></td><td><b>%d</b></td></tr></table></div>`, len(fs)))
+	out = append(out, fmt.Sprintf(`<tr><td><b>合计</b></td><td class="num"><b>%d</b></td></tr></table></div>`, len(fs)))
 	if len(fs) == 0 {
 		out = append(out, `<div class="card muted">本轮未发现可确认的问题。`+
 			`<b>未发现 ≠ 没有问题</b> —— 请对照「覆盖情况」确认哪些面根本没测。</div>`)
@@ -440,7 +514,7 @@ func RenderHTML(res *Result) string {
 			if note == "" {
 				note = "—"
 			}
-			out = append(out, fmt.Sprintf("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%s</td></tr>",
+			out = append(out, fmt.Sprintf("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"num\">%d</td><td>%s</td></tr>",
 				esc(v.Target), esc(v.Category), esc(v.Item), esc(v.State), v.Count, esc(note)))
 		}
 		out = append(out, "</table>")
