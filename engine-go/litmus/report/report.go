@@ -332,95 +332,150 @@ const htmlHead = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Litmus 渗透测试报告 · run __RUN_ID__</title>
 <style>
-/* Wing 设计语言（products-design/wing-language）：近黑底、ivory 正文、1px 分隔线、数字等宽；
-   彩色只有一处——字标的绿/红套色微偏。报告结构与字段一个没动，只换皮。 */
+/* 空境报告 · Wing 视觉语言（见同目录 BRAND-LANGUAGE.md）。
+   取色直接来自 logo-full.png 的分色统计：蓝 #1e05e6 / 绿 #3a6d0d / 红 #6c080d / 叠印 #8b6a09，
+   底 #0b0d12。图上没有灰阶，中间调全部由网点密度与 1px 线产生。
+   报告字段与结构一个没动，只换皮；不出现 logos/翅膀类图形。 */
 :root{
---wing-blue:#0000f2;--fringe-green:#79f200;--fringe-red:#f20000;
---surface-0:#0b0d12;--surface-1:#11141b;--surface-2:#171b24;
---ink:#f2f2f2;--ink-2:#a8b0be;--ink-3:#6b7385;
---line:rgba(242,242,242,.12);--line-strong:rgba(242,242,242,.28);
+--plate:#1e05e6;--plate-g:#3a6d0d;--plate-r:#6c080d;--overprint:#8b6a09;
+/* 印刷套色值在黑底 1px/6px 尺度上过暗，提亮一档做屏幕值；色相不动 */
+--fringe-g:#3a8f13;--fringe-r:#b02a20;
+--bg:#0b0d12;--surface-1:#0c0e15;--surface-2:#12151d;
+--ink:#f2f2f2;--ink-2:#a7afbd;--ink-3:#6a7182;
+--line:rgba(242,242,242,.12);--line-strong:rgba(242,242,242,.30);
+/* 6px 点太小，把印刷红提亮一档；只给点与 1px 左沿，不铺面 */
+--sev-red:#e04a3a;
 --font-body:-apple-system,"Helvetica Neue",system-ui,"PingFang SC",sans-serif;
---font-mono:ui-monospace,"JetBrains Mono",Menlo,monospace;
---ease-settle:cubic-bezier(.2,.8,.2,1);}
+--font-mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,monospace;
+--row:34px;--row-head:28px;}
 *{box-sizing:border-box}
-body{margin:0;background:var(--surface-0);color:var(--ink);
+body{margin:0;background:var(--bg);color:var(--ink);
 font:14px/1.55 var(--font-body);font-variant-numeric:tabular-nums;
--webkit-font-smoothing:antialiased}
+-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 .wrap{max-width:1040px;margin:0 auto;padding:0 32px 72px}
 
-/* 封面：品牌位是产品自己的字标（KARA），套色偏移落在字上——
-   借用的是「错版套色」这个手法，不复制 Hermes 的翅膀图形（见 DESIGN-LANGUAGE.md §1）。 */
-.cover{padding:56px 0 32px;border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:16px;margin:0 0 34px}
-.brand-word{position:relative;display:inline-block;font-weight:700;line-height:1;
-text-transform:uppercase;letter-spacing:.08em;color:var(--ink);font-size:30px}
+/* 页眉：1px 线收口，左产品名右运行号，mono 小字 */
+.masthead{display:flex;justify-content:space-between;align-items:baseline;gap:24px;
+padding:22px 0 11px;border-bottom:1px solid var(--line);
+font:10.5px/1 var(--font-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
+.masthead b{color:var(--ink-2);font-weight:500}
+
+/* 封面：大空场。字标在上，刻线窄带压封面下缘、贴边出血 */
+.cover{display:flex;flex-direction:column;min-height:calc(100vh - 46px);padding:84px 0 0}
+.brand{display:flex;align-items:center;gap:22px;margin:0 0 46px}
+/* 字标 = 44~48px 的 KARA 本身 + 绿/红各 1px 错位副本（套色微偏），除此之外没有第二个图形 */
+.brand-word{position:relative;display:inline-block;font-size:48px;font-weight:700;
+line-height:.86;letter-spacing:.10em;text-transform:uppercase;color:var(--ink)}
 .brand-word::before,.brand-word::after{content:attr(data-word);position:absolute;inset:0;
-opacity:.18;mix-blend-mode:screen;pointer-events:none;translate:1px 0}
-.brand-word::before{color:var(--fringe-green)}
-.brand-word::after{color:var(--fringe-red);translate:-1px 0}
-.brand-rule{flex:0 0 96px;height:1px;background:var(--wing-blue);
-box-shadow:1px 0 0 rgba(121,242,0,.55),-1px 0 0 rgba(242,0,0,.55)}
-.kicker{font:11px/1 var(--font-mono);text-transform:uppercase;letter-spacing:.12em;
-color:var(--ink-3);margin:0 0 14px}
-h1{font-size:30px;font-weight:700;line-height:1.15;margin:0 0 14px;color:var(--ink)}
-.meta{color:var(--ink-2);font:12.5px/1.8 var(--font-mono);letter-spacing:.01em}
+pointer-events:none;mix-blend-mode:screen}
+.brand-word::before{color:var(--fringe-g);opacity:.6;translate:1.5px 1px}
+.brand-word::after{color:var(--fringe-r);opacity:.6;translate:-1.5px -1px}
+/* 1px 横线：蓝版铺满，绿版下移 1px、红版上移 1px，只在起手 96/56px 露头（边缘会断） */
+.brand-rule{position:relative;flex:1;height:1px;background:var(--plate);margin-top:4px}
+.brand-rule::before{content:"";position:absolute;left:0;top:1px;width:96px;height:1px;background:var(--fringe-g)}
+.brand-rule::after{content:"";position:absolute;left:0;top:-1px;width:56px;height:1px;background:var(--fringe-r)}
+.kicker{font:10.5px/1 var(--font-mono);letter-spacing:.20em;text-transform:uppercase;
+color:var(--ink-3);margin:0 0 20px}
+h1{font-size:38px;font-weight:700;line-height:1.1;letter-spacing:-.01em;margin:0 0 16px;color:var(--ink)}
+.meta{color:var(--ink-2);font:12px/1.85 var(--font-mono);letter-spacing:.01em;max-width:760px}
 .meta code{color:var(--ink)}
+.spacer{flex:1;min-height:56px}
 
-h2{font-size:16px;font-weight:700;margin:44px 0 12px;padding-bottom:8px;
-border-bottom:1px solid var(--line)}
-h3{font-size:14px;font-weight:600;margin:26px 0 10px;color:var(--ink-2)}
-h4{font-size:13.5px;font-weight:600;margin:0 0 10px;color:var(--ink)}
+/* 刻线窄带：网点屏 + 4px 节距的横向刻线，右侧随密度衰减淡出；高度 48px（900 视口下约 5.3%） */
+.band{height:56px;width:100vw;margin:0 calc(50% - 50vw);overflow:hidden;
+border-top:1px solid rgba(30,5,230,.85);
+background-image:
+radial-gradient(circle at 1px 1px,rgba(242,242,242,.42) 1px,transparent 1.25px),
+radial-gradient(circle at 4px 4px,rgba(242,242,242,.18) 1px,transparent 1.25px),
+repeating-linear-gradient(to bottom,rgba(30,5,230,.55) 0 1px,transparent 1px 6px);
+background-size:6px 6px,12px 12px,100% 6px;
+-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 54%,rgba(0,0,0,.30) 84%,transparent 100%);
+mask-image:linear-gradient(90deg,#000 0%,#000 54%,rgba(0,0,0,.30) 84%,transparent 100%)}
 
-table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
-th,td{padding:7px 12px;text-align:left;vertical-align:top;
-border-bottom:1px solid var(--line)}
-th{font-size:12px;font-weight:600;color:var(--ink-2);
+h2{font-size:15px;font-weight:700;letter-spacing:.02em;margin:52px 0 14px;padding-bottom:9px;
 border-bottom:1px solid var(--line-strong)}
-tr:last-child td{border-bottom:1px solid var(--line)}
-td{color:var(--ink)}
+h3{font-size:13px;font-weight:700;margin:28px 0 10px;color:var(--ink-2);letter-spacing:.02em}
+h4{font-size:13.5px;font-weight:700;margin:0 0 10px;color:var(--ink)}
+
+/* 表格：表头 28px、行 34px；数字等宽右对齐；分隔只用 1px 线，不铺底色 */
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px;
+font-variant-numeric:tabular-nums}
+thead th{height:var(--row-head);padding:0 12px;font:10.5px/var(--row-head) var(--font-mono);
+font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);
+text-align:left;white-space:nowrap;border-bottom:1px solid var(--line-strong);vertical-align:middle}
+tbody td{height:var(--row);padding:0 12px;border-bottom:1px solid var(--line);
+vertical-align:middle;color:var(--ink)}
+tbody tr:last-child td{border-bottom:1px solid var(--line-strong)}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+td.num{font-family:var(--font-mono)}
 td code,th code{font-family:var(--font-mono);font-size:12px}
+
+/* 严重度 = 6px 点 + 1~2px 左沿，没有色块；info 用虚线环表达「未验证」的断口 */
+.sev{display:inline-flex;align-items:center;gap:8px;font:11.5px/1 var(--font-mono);
+letter-spacing:.06em;color:var(--ink-2)}
+.sev i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.sev.s-critical{color:var(--sev-red)}
+.sev.s-high{color:var(--ink-2)}
+.sev.s-high i{background:var(--sev-red);opacity:.5}
+.sev.s-medium{color:var(--ink-2)}
+.sev.s-low{color:var(--ink-3)}
+.sev.s-low i{background:none;box-shadow:inset 0 0 0 1px currentColor}
+.sev.s-info{color:var(--ink-3)}
+.sev.s-info i{background:none;box-shadow:inset 0 0 0 1px currentColor;opacity:.55}
+tbody tr.s-critical td:first-child{box-shadow:inset 2px 0 0 var(--sev-red)}
+tbody tr.s-high td:first-child{box-shadow:inset 2px 0 0 rgba(224,74,58,.42)}
+
 .card{background:var(--surface-1);border:1px solid var(--line);border-radius:6px;
 padding:16px 20px;margin:12px 0}
 .card table{margin:0}
-.badge{display:inline-block;padding:1px 8px;border-radius:2px;
-font:11px/18px var(--font-mono);letter-spacing:.04em;
-border:1px solid var(--line-strong);color:var(--ink);background:none;
-vertical-align:middle}
-.critical{color:#ff6b6b;border-color:rgba(242,0,0,.60);background:rgba(242,0,0,.10)}
-.high{color:#ff9b9b;border-color:rgba(242,0,0,.36)}
-.medium{color:var(--ink);border-color:var(--line-strong)}
-.low{color:var(--ink-2);border-color:var(--line)}
-.info{color:var(--ink-3);border-color:var(--line);border-style:dashed}
+.card table tbody tr:last-child td{border-bottom:0}
+/* 组标题用的小标：点 + 字，仍然不是色块 */
+.badge{display:inline-flex;align-items:center;gap:7px;font:11px/1 var(--font-mono);
+letter-spacing:.10em;text-transform:uppercase;color:var(--ink-2)}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.badge.critical{color:var(--sev-red)}
+.badge.high{color:var(--ink-2)}
+.badge.high::before{background:var(--sev-red);opacity:.55}
+.badge.medium{color:var(--ink-2)}
+.badge.low,.badge.info{color:var(--ink-3)}
+.badge.low::before,.badge.info::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
 
-code{font-family:var(--font-mono);font-size:12.5px;color:var(--ink);
-background:none;padding:0}
-pre{background:var(--surface-0);border:1px solid var(--line);border-radius:2px;
-padding:12px 14px;overflow:auto;font:12px/1.6 var(--font-mono);
+code{font-family:var(--font-mono);font-size:12.5px;color:var(--ink);background:none;padding:0}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:2px;
+padding:12px 14px;overflow:auto;font:12px/1.62 var(--font-mono);
 white-space:pre-wrap;word-break:break-word;color:var(--ink-2);margin:8px 0 12px}
 .kv{color:var(--ink-2);font-size:12.5px;margin:3px 0}
-.kv b{color:var(--ink);font-weight:600}
+.kv b{color:var(--ink);font-weight:700}
 .muted{color:var(--ink-3)}
-td.num{text-align:right;font-family:var(--font-mono)}
-.tag{font:11px/18px var(--font-mono);color:var(--ink-3);
-border:1px solid var(--line);border-radius:2px;padding:1px 6px;margin-left:8px}
-footer{margin-top:56px;color:var(--ink-3);font-size:12px;
+.tag{font:10.5px/18px var(--font-mono);color:var(--ink-3);letter-spacing:.04em;
+border:1px solid var(--line);border-radius:2px;padding:0 6px;margin-left:10px;vertical-align:middle}
+footer{margin-top:64px;color:var(--ink-3);font-size:11.5px;line-height:1.8;
 border-top:1px solid var(--line);padding-top:16px;font-family:var(--font-mono)}
 
-/* 打印/导出 PDF：反相成白底黑字。品牌字标在纸上保持蓝，套色微偏在纸上会变脏边，关掉。 */
+/* 打印：白底黑字。套色层（绿/红错位）在纸上只会糊成脏边，整关；刻线窄带整条关掉 */
 @page{margin:16mm}
 @media print{
-:root{--surface-0:#fff;--surface-1:#fff;--surface-2:#fff;
---ink:#0b0d12;--ink-2:#333a44;--ink-3:#6b7385;
---line:rgba(11,13,18,.16);--line-strong:rgba(11,13,18,.45)}
+:root{--bg:#fff;--surface-1:#fff;--surface-2:#fff;
+--ink:#0b0d12;--ink-2:#2b313b;--ink-3:#5a616e;
+--line:rgba(11,13,18,.18);--line-strong:rgba(11,13,18,.5);
+--plate:#0b0d12;--sev-red:#0b0d12}
 body{background:#fff;color:#0b0d12}
 .wrap{max-width:none;padding:0}
-.brand-word{color:#0000f2}
+.masthead{border-bottom-color:rgba(11,13,18,.5);color:#5a616e}
+.masthead b{color:#0b0d12}
+.cover{min-height:0;padding-top:36px;break-after:page}
 .brand-word::before,.brand-word::after{display:none}
-.brand-rule{background:#0000f2;box-shadow:none}
-/* print 默认 economy 会丢背景色，必须显式 exact。 */
-.card{background:#fff;border-color:rgba(11,13,18,.16);break-inside:avoid}
-pre{background:#f6f7f9;border-color:#ddd;color:#111}
-.critical{color:#b00000}.high{color:#b00000}
+.brand-rule{background:#0b0d12}
+.brand-rule::before,.brand-rule::after{display:none}
+.band{display:none}
+.card{background:#fff;border-color:rgba(11,13,18,.22);break-inside:avoid}
+pre{background:#f6f7f9;border-color:#d9d9de;color:#111}
+.sev.s-critical,.badge.critical{color:#0b0d12}
+.sev.s-critical i{background:#0b0d12}
+.sev.s-high i{background:#0b0d12;opacity:1}
+.sev.s-low i,.sev.s-info i,.badge.low::before,.badge.info::before{box-shadow:inset 0 0 0 1px #0b0d12}
+tbody tr.s-critical td:first-child{box-shadow:inset 2px 0 0 #0b0d12}
+tbody tr.s-high td:first-child{box-shadow:none}
 h2{break-after:avoid}
 tr{break-inside:avoid}
 }
@@ -445,6 +500,18 @@ var escReplacer = strings.NewReplacer(
 
 func esc(v string) string { return escReplacer.Replace(v) }
 
+// covSev 把覆盖三态映射到点样式：已测=实心点、未测=虚线环（线断成点）、不适用=空心。
+func covSev(state string) string {
+	switch state {
+	case "ok":
+		return "medium"
+	case "skip":
+		return "info"
+	default:
+		return "low"
+	}
+}
+
 // RenderHTML 生成自包含 HTML 报告
 func RenderHTML(res *Result) string {
 	fs := res.Findings
@@ -455,22 +522,25 @@ func RenderHTML(res *Result) string {
 
 	head := strings.ReplaceAll(htmlHead, "__RUN_ID__", fmt.Sprint(m.RunID))
 	out = append(out, head)
+	out = append(out, fmt.Sprintf(
+		`<div class="masthead"><span><b>空境 KARA</b> · litmus report</span><span>run %d · %s</span></div>`,
+		m.RunID, esc(m.Time)))
 	out = append(out, `<header class="cover">`)
 	out = append(out, `<div class="brand"><span class="brand-word" data-word="KARA">KARA</span><div class="brand-rule"></div></div>`)
-	out = append(out, `<div class="kicker">Kara · engine-go · litmus</div>`)
+	out = append(out, `<div class="kicker">空境 · engine-go · litmus</div>`)
 	out = append(out, "<h1>Litmus 内网渗透测试报告</h1>")
 	out = append(out, fmt.Sprintf(
 		`<div class="meta">运行编号 <code>%d</code> · 生成时间 %s · 强度 <code>%s</code>（端口 %s / 并发 %s） · 耗时 %ss</div>`,
 		m.RunID, esc(m.Time), esc(s(m.Intensity)), esc(s(m.Ports)), esc(s(m.Threads)), pyFloat(m.Elapsed)))
-	out = append(out, `</header>`)
+	out = append(out, `<div class="spacer"></div><div class="band"></div></header>`)
 
 	out = append(out, "<h2>一、结论摘要</h2>")
-	out = append(out, `<div class="card"><table><tr><th>等级</th><th>数量</th></tr>`)
+	out = append(out, `<div class="card"><table><thead><tr><th>等级</th><th class="num">数量</th></tr></thead><tbody>`)
 	for _, sv := range model.Severities {
-		out = append(out, fmt.Sprintf(`<tr><td><span class="badge %s">%s</span></td><td class="num">%d</td></tr>`,
-			sv, model.SevCN[sv], c[sv]))
+		out = append(out, fmt.Sprintf(`<tr class="s-%s"><td><span class="sev s-%s"><i></i>%s</span></td><td class="num">%d</td></tr>`,
+			sv, sv, model.SevCN[sv], c[sv]))
 	}
-	out = append(out, fmt.Sprintf(`<tr><td><b>合计</b></td><td class="num"><b>%d</b></td></tr></table></div>`, len(fs)))
+	out = append(out, fmt.Sprintf(`<tr><td><b>合计</b></td><td class="num"><b>%d</b></td></tr></tbody></table></div>`, len(fs)))
 	if len(fs) == 0 {
 		out = append(out, `<div class="card muted">本轮未发现可确认的问题。`+
 			`<b>未发现 ≠ 没有问题</b> —— 请对照「覆盖情况」确认哪些面根本没测。</div>`)
@@ -490,24 +560,24 @@ func RenderHTML(res *Result) string {
 		}
 	}
 	if len(skips) > 0 {
-		out = append(out, "<h3>未测项及原因</h3><table><tr><th>目标</th><th>类别</th><th>项目</th><th>原因</th></tr>")
+		out = append(out, "<h3>未测项及原因</h3><table><thead><tr><th>目标</th><th>类别</th><th>项目</th><th>原因</th></tr></thead><tbody>")
 		for _, v := range skips {
 			out = append(out, fmt.Sprintf("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>",
 				esc(v.Target), esc(v.Category), esc(v.Item), esc(v.Reason)))
 		}
-		out = append(out, "</table>")
+		out = append(out, "</tbody></table>")
 	}
 	if len(cov) > 0 {
-		out = append(out, "<h3>逐项清单（含已测）</h3><table><tr><th>目标</th><th>类别</th><th>检查项</th><th>状态</th><th>命中</th><th>说明</th></tr>")
+		out = append(out, "<h3>逐项清单（含已测）</h3><table><thead><tr><th>目标</th><th>类别</th><th>检查项</th><th>状态</th><th class=\"num\">命中</th><th>说明</th></tr></thead><tbody>")
 		for _, v := range cov {
 			note := v.Reason
 			if note == "" {
 				note = "—"
 			}
-			out = append(out, fmt.Sprintf("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"num\">%d</td><td>%s</td></tr>",
-				esc(v.Target), esc(v.Category), esc(v.Item), esc(v.State), v.Count, esc(note)))
+			out = append(out, fmt.Sprintf(`<tr><td>%s</td><td>%s</td><td>%s</td><td><span class="sev s-%s"><i></i>%s</span></td><td class="num">%d</td><td>%s</td></tr>`,
+				esc(v.Target), esc(v.Category), esc(v.Item), covSev(v.State), esc(v.State), v.Count, esc(note)))
 		}
-		out = append(out, "</table>")
+		out = append(out, "</tbody></table>")
 	}
 
 	out = append(out, "<h2>三、漏洞明细（按等级分类）</h2>")
@@ -540,12 +610,12 @@ func RenderHTML(res *Result) string {
 			out = append(out, "<pre>"+esc(ev)+"</pre>")
 			if rs := sharesOf(f); len(rs) > 0 {
 				out = append(out, "<div class='kv'><b>匿名可枚举的共享</b></div>")
-				out = append(out, "<table><tr><th>#</th><th>共享名</th><th>类型</th><th>备注</th></tr>")
+				out = append(out, "<table><thead><tr><th class=\"num\">#</th><th>共享名</th><th>类型</th><th>备注</th></tr></thead><tbody>")
 				for i, sh := range rs {
-					out = append(out, fmt.Sprintf("<tr><td>%d</td><td><code>%s</code></td><td>%s</td><td>%s</td></tr>",
+					out = append(out, fmt.Sprintf("<tr><td class=\"num\">%d</td><td><code>%s</code></td><td>%s</td><td>%s</td></tr>",
 						i+1, esc(sh["name"]), esc(sh["type"]), esc(sh["remark"])))
 				}
-				out = append(out, "</table>")
+				out = append(out, "</tbody></table>")
 			}
 			out = append(out, "<div class='kv'><b>复现</b></div>")
 			rp := strings.TrimSpace(f.Repro)
