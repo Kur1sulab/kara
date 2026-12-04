@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -29,60 +30,92 @@ type parsedPort struct {
 	ref       LineRef
 }
 
+// ProgressEvent describes one completed local import step. It carries no
+// network state: the CLI uses it only to keep a long-running terminal import
+// visibly alive.
+type ProgressEvent struct {
+	At      time.Time
+	Elapsed time.Duration
+	Stage   string
+	Current int
+	Total   int
+	Detail  string
+}
+
 // Import reads local nmap text files and creates a case package. It never
 // opens a network connection and never rewrites the source files.
 func Import(paths []string) (*Package, error) {
-	if len(paths) == 0 {
+	return ImportWithProgress(paths, nil)
+}
+
+// ImportWithProgress is Import with an optional callback after each input file.
+// The callback runs synchronously on the importing goroutine, so a terminal
+// renderer can update progress without introducing concurrent output or state.
+func ImportWithProgress(paths []string, progress func(ProgressEvent)) (*Package, error) {
+	inputs := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if strings.TrimSpace(path) != "" {
+			inputs = append(inputs, path)
+		}
+	}
+	if len(inputs) == 0 {
 		return nil, fmt.Errorf("没有输入文件")
 	}
+	started := time.Now()
 	pkg := newPackage()
 	var ports []parsedPort
-	for _, path := range paths {
-		if strings.TrimSpace(path) == "" {
-			continue
-		}
+	for index, path := range inputs {
 		in, err := importFile(pkg, path)
 		if err != nil {
 			return nil, err
 		}
-		if !in.Parsed {
-			continue
-		}
-		currentIP := ""
-		currentHost := ""
-		for i, raw := range splitTextLines(in.Content) {
-			lineNo := i + 1
-			id := fmt.Sprintf("line-%04d", len(pkg.Lines)+1)
-			// LineRef.File names the archived source. StoredName is unique when
-			// two inputs share a basename; InputFile.File still keeps the original
-			// basename for the inbox view.
-			ref := RawLine{ID: id, File: in.StoredName, Line: lineNo, Raw: raw, SHA: in.SHA}
-			pkg.Lines = append(pkg.Lines, ref)
-			trimmed := strings.TrimSpace(raw)
-			if ip, name, ok := parseReport(trimmed); ok {
-				currentIP, currentHost = ip, name
-				addHostObservation(pkg, ip, name, lineRef(ref))
-				continue
-			}
-			if currentIP != "" {
-				if parsed, ok := parsePort(trimmed); ok {
-					parsed.ip = currentIP
-					parsed.ref = lineRef(ref)
-					ports = append(ports, parsed)
-					addHostObservation(pkg, currentIP, currentHost, lineRef(ref))
+		if in.Parsed {
+			currentIP := ""
+			currentHost := ""
+			for i, raw := range splitTextLines(in.Content) {
+				lineNo := i + 1
+				id := fmt.Sprintf("line-%04d", len(pkg.Lines)+1)
+				// LineRef.File names the archived source. StoredName is unique when
+				// two inputs share a basename; InputFile.File still keeps the original
+				// basename for the inbox view.
+				ref := RawLine{ID: id, File: in.StoredName, Line: lineNo, Raw: raw, SHA: in.SHA}
+				pkg.Lines = append(pkg.Lines, ref)
+				trimmed := strings.TrimSpace(raw)
+				if ip, name, ok := parseReport(trimmed); ok {
+					currentIP, currentHost = ip, name
+					addHostObservation(pkg, ip, name, lineRef(ref))
 					continue
 				}
-				if status := statusFromLine(trimmed); status != "" {
-					updateHostStatus(pkg, currentIP, status, lineRef(ref))
+				if currentIP != "" {
+					if parsed, ok := parsePort(trimmed); ok {
+						parsed.ip = currentIP
+						parsed.ref = lineRef(ref)
+						ports = append(ports, parsed)
+						addHostObservation(pkg, currentIP, currentHost, lineRef(ref))
+						continue
+					}
+					if status := statusFromLine(trimmed); status != "" {
+						updateHostStatus(pkg, currentIP, status, lineRef(ref))
+						continue
+					}
+				}
+				if knownNmapLine(trimmed) || trimmed == "" {
 					continue
 				}
+				pkg.Unparsed = append(pkg.Unparsed, lineRef(ref))
 			}
-			if knownNmapLine(trimmed) || trimmed == "" {
-				continue
-			}
-			pkg.Unparsed = append(pkg.Unparsed, lineRef(ref))
 		}
 		in.Lines = len(splitTextLines(in.Content))
+		if progress != nil {
+			progress(ProgressEvent{
+				At:      time.Now(),
+				Elapsed: time.Since(started),
+				Stage:   "读取原始文件",
+				Current: index + 1,
+				Total:   len(inputs),
+				Detail:  filepath.Base(path),
+			})
+		}
 	}
 	buildClaims(pkg, ports)
 	return pkg, nil

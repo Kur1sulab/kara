@@ -193,6 +193,10 @@ type ViewOptions struct {
 	Page     int
 	PageSize int
 	CursorID string
+	// Width is the target terminal width for human-facing workspace rows.
+	// Zero keeps the narrow-terminal default so piped and 80-column output
+	// remain readable without a terminal dependency.
+	Width int
 }
 
 // RenderSection preserves the original section API while routing all CLI
@@ -220,6 +224,7 @@ func RenderWorkbench(pkg *Package, options ViewOptions) (string, error) {
 	if options.PageSize < 1 {
 		options.PageSize = 20
 	}
+	options.Width = normalizeTerminalWidth(options.Width)
 	filtered := filterPackage(pkg, options.Query)
 	var body string
 	switch section {
@@ -234,7 +239,10 @@ func RenderWorkbench(pkg *Package, options ViewOptions) (string, error) {
 	default:
 		return "", fmt.Errorf("未知工作区 %q（可用：收件箱、资产图、证据队列、交付包）", options.Section)
 	}
-	return renderWorkbenchHeader(pkg, filtered, section, options) + body, nil
+	// Every text view is a terminal view. The exported Markdown remains
+	// lossless because wrapping happens only on this in-memory presentation.
+	view := wrapTerminalLines(renderWorkbenchHeader(pkg, filtered, section, options)+body, options.Width)
+	return view, nil
 }
 
 func normalizeSection(section string) string {
@@ -268,30 +276,158 @@ func renderWorkbenchHeader(original, filtered *Package, section string, options 
 	b.WriteString("Kara / 案件包证据工作台\n")
 	b.WriteString(fmt.Sprintf("案件状态：%s · %s\n", state, stateDetail))
 	if strings.TrimSpace(options.Query) != "" {
-		b.WriteString(fmt.Sprintf("筛选结果：材料 %d 份 · 主机 %d 台 · 待复核 %d 条（原案件 %d 份材料）\n", len(filtered.Inputs), len(filtered.Hosts), pending, len(original.Inputs)))
+		appendTerminalLine(&b, options.Width, fmt.Sprintf("筛选结果：材料 %d 份 · 主机 %d 台 · 待复核 %d 条（原案件 %d 份材料）", len(filtered.Inputs), len(filtered.Hosts), pending, len(original.Inputs)))
 	} else if len(filtered.Inputs) == 0 {
 		b.WriteString("案件材料：未收到\n")
 	} else {
 		b.WriteString(fmt.Sprintf("案件材料：%d 份 · 主机：%d 台 · 待复核：%d 条\n", len(filtered.Inputs), len(filtered.Hosts), pending))
 	}
 	b.WriteString("工作区：1 收件箱  2 资产图  3 证据队列  4 交付包\n")
-	b.WriteString("快捷键：j/k 移动 · Enter 查看原始行 · Tab 切换 · / 搜索 · q 退出（仅交互模式）\n")
-	b.WriteString("当前工作区：")
+	appendTerminalLine(&b, options.Width, "快捷键：j/k 移动 · Enter 查看原始行 · Tab 切换 · / 搜索 · q 退出（仅交互模式）")
+	current := "当前工作区："
 	switch section {
 	case "inbox":
-		b.WriteString("收件箱")
+		current += "收件箱"
 	case "hosts":
-		b.WriteString("资产图")
+		current += "资产图"
 	case "claims":
-		b.WriteString("证据队列")
+		current += "证据队列"
 	case "dossier":
-		b.WriteString("交付包")
+		current += "交付包"
 	}
 	if strings.TrimSpace(options.Query) != "" {
-		b.WriteString(fmt.Sprintf(" · 搜索：%s", strings.TrimSpace(options.Query)))
+		current += fmt.Sprintf(" · 搜索：%s", strings.TrimSpace(options.Query))
 	}
-	b.WriteString("\n")
+	appendTerminalLine(&b, options.Width, current)
 	b.WriteString("────────────────────────────────────────\n")
+	return b.String()
+}
+
+func normalizeTerminalWidth(width int) int {
+	if width <= 0 {
+		return 80
+	}
+	if width < 40 {
+		return 40
+	}
+	if width > 240 {
+		return 240
+	}
+	return width
+}
+
+func terminalRuneWidth(r rune) int {
+	switch {
+	case r >= 0x1100 && r <= 0x115F,
+		r >= 0x2E80 && r <= 0xA4CF,
+		r >= 0xAC00 && r <= 0xD7A3,
+		r >= 0xF900 && r <= 0xFAFF,
+		r >= 0xFE30 && r <= 0xFE6F,
+		r >= 0xFF00 && r <= 0xFF60,
+		r >= 0xFFE0 && r <= 0xFFE6:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func terminalDisplayWidth(value string) int {
+	width := 0
+	for _, r := range value {
+		width += terminalRuneWidth(r)
+	}
+	return width
+}
+
+func clipTerminal(value string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if terminalDisplayWidth(value) <= width {
+		return value
+	}
+	if width == 1 {
+		return "…"
+	}
+	limit := width - 1
+	used := 0
+	var b strings.Builder
+	for _, r := range value {
+		runeWidth := terminalRuneWidth(r)
+		if used+runeWidth > limit {
+			break
+		}
+		b.WriteRune(r)
+		used += runeWidth
+	}
+	b.WriteRune('…')
+	return b.String()
+}
+
+func appendTerminalLine(b *strings.Builder, width int, line string) {
+	b.WriteString(clipTerminal(line, width))
+	b.WriteByte('\n')
+}
+
+// TerminalDisplayWidth returns the display width used by the terminal
+// renderer. It is exported so the CLI can keep progress lines within the same
+// width calculation without importing a terminal dependency.
+func TerminalDisplayWidth(value string) int {
+	return terminalDisplayWidth(value)
+}
+
+// ClipTerminal clips a single human-facing line and adds an ellipsis when the
+// line does not fit. It is intentionally dependency-free and UTF-8 aware.
+func ClipTerminal(value string, width int) string {
+	return clipTerminal(value, width)
+}
+
+func takeTerminal(value string, width int) (string, string) {
+	if width <= 0 {
+		return "", value
+	}
+	used := 0
+	for index, r := range value {
+		runeWidth := terminalRuneWidth(r)
+		if used+runeWidth > width {
+			return value[:index], value[index:]
+		}
+		used += runeWidth
+	}
+	return value, ""
+}
+
+func wrapTerminalLines(value string, width int) string {
+	width = normalizeTerminalWidth(width)
+	var b strings.Builder
+	for _, line := range strings.SplitAfter(value, "\n") {
+		content := strings.TrimSuffix(line, "\n")
+		newline := strings.HasSuffix(line, "\n")
+		if content == "" {
+			if newline {
+				b.WriteByte('\n')
+			}
+			continue
+		}
+		first, rest := takeTerminal(content, width)
+		b.WriteString(first)
+		for rest != "" {
+			prefix := "  ↳ "
+			b.WriteByte('\n')
+			b.WriteString(prefix)
+			part, next := takeTerminal(rest, width-terminalDisplayWidth(prefix))
+			if part == "" {
+				// The normalized minimum width makes this unreachable today, but
+				// avoid an infinite loop if the width policy changes later.
+				part, next = rest, ""
+			}
+			b.WriteString(part)
+			rest = next
+		}
+		if newline {
+			b.WriteByte('\n')
+		}
+	}
 	return b.String()
 }
 

@@ -3,6 +3,22 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 输出格式或数据库结构不兼容才走 major。
 
+## 1.14.1 — 2026-12-04
+
+### 修复 · `engine-go/README.md` 整篇还是 yata 时代的文档
+
+Go 内核早年叫 yata（谛听旧名），README 里「yata 内核」「cmd/yata」「yata.exe」和一堆失效
+行号引用留了几个月。真实入口是 `cmd/sweep`，子命令也早换了一轮——照 README 上手会直接踩空。
+
+- README 整篇重写：产品名「空境 / Kara」，写清 Python 入口编排入库、Go 内核只跑扫描的分工，
+  构建命令改 `go build ./cmd/sweep`，子命令表按 CLI 注册表逐条列（19 条），补测试跑法。
+- 不再沿用「零第三方依赖」的口号：`go.mod` 确有 `gopkg.in/yaml.v3`（仅 poc 用），如实写。
+- `internal/parity` 现在是 `t.Skip` 状态，README 也不再声称 Python↔Go 对拍在跑。
+- **新增 `TestReadmeSubcommandTableMatchesRegistry`**：读 README 子命令表，与
+  `knownCmds` 双向比对——README 有而代码没有、代码有而 README 没写，都报红；
+  表行解析不出名字直接 Fatal，不给假绿。落地时用「把 `brute` 改成 `bruteforce`」反证过一次。
+- `docs/REVIEW-c{1,2,3}.md` 是历史评审记录，保留原文，文件头加一句「历史记录，产品后改名 Kara」。
+- 验收：Go 15 个测试包全 ok；Python `336 passed, 39 subtests`；`grep yata engine-go/README.md` 零命中。
 ## 1.14.0 — 2026-12-03
 
 ### 新增 · 案件包证据工作台（design-v2，纯终端）
