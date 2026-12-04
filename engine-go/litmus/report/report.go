@@ -348,12 +348,13 @@ font:14px/1.55 var(--font-body);font-variant-numeric:tabular-nums;
 -webkit-font-smoothing:antialiased}
 .wrap{max-width:1040px;margin:0 auto;padding:0 32px 72px}
 
-/* 封面：翅膀只出现这一次。尺寸 ≥96px，套色层正好两层。 */
+/* 封面：翅膀只出现这一次。尺寸 ≥320px（Full 档），套色层正好两层。
+   素材用原始蚀刻翅膀（网点/刻线都在），不要换回纯剪影——剪影 + color-dodge 会变成一块蓝。 */
 .cover{padding:56px 0 32px;border-bottom:1px solid var(--line)}
 .wing{position:relative;isolation:isolate;color:var(--wing-blue);
-width:min(260px,50%);aspect-ratio:1008.72/433.61;
-/* 45° 旋转后的翅膀会溢出这个盒子（下方约 77px），留出等量空白再排标题，别压住 kicker。 */
-margin:0 0 calc(min(260px,50%) * .30);
+width:min(360px,60%);aspect-ratio:1008.72/433.61;
+/* 45° 旋转后的翅膀会溢出这个盒子（下方约 30%），留出等量空白再排标题，别压住 kicker。 */
+margin:0 0 calc(min(360px,60%) * .30);
 --wing-mask:__WING__}
 .wing>*{position:absolute;top:45.957%;left:48.262%;width:50.142%;
 aspect-ratio:78.1/156.92;background:currentColor;rotate:45deg;translate:-50% -50%;
