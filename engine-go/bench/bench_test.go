@@ -7,6 +7,34 @@ import (
 	"testing"
 )
 
+func TestImportWithProgressReportsEachInput(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.txt")
+	second := filepath.Join(dir, "second.txt")
+	for _, path := range []string{first, second} {
+		if err := os.WriteFile(path, []byte("Nmap scan report for 10.20.8.14\nHost is up\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var events []ProgressEvent
+	if _, err := ImportWithProgress([]string{first, second}, func(event ProgressEvent) {
+		events = append(events, event)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("progress events = %d, want 2", len(events))
+	}
+	for i, event := range events {
+		if event.Stage != "读取原始文件" || event.Current != i+1 || event.Total != 2 {
+			t.Fatalf("event %d = %+v", i, event)
+		}
+	}
+	if events[0].Detail != "first.txt" || events[1].Detail != "second.txt" {
+		t.Fatalf("progress details = %+v", events)
+	}
+}
+
 func TestImportNmapPreservesLinesAndBuildsClaims(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "scan-a.txt")
@@ -175,6 +203,38 @@ func TestRenderWorkbenchRejectsUnknownSection(t *testing.T) {
 	_, err := RenderWorkbench(&Package{}, ViewOptions{Section: "not-a-workspace"})
 	if err == nil || !strings.Contains(err.Error(), "未知工作区") {
 		t.Fatalf("unknown section error = %v", err)
+	}
+}
+
+func TestRenderWorkbenchFitsNarrowTerminalAndKeepsEvidence(t *testing.T) {
+	pkg := &Package{
+		Inputs: []InputFile{{StoredName: "scan.txt", File: "scan.txt", Parsed: true}},
+		Lines:  []RawLine{{ID: "line-1", File: "scan.txt", Line: 4, Raw: "8443/tcp open https " + strings.Repeat("very-long-service-name ", 8)}},
+		Hosts:  []Host{{IP: "10.0.0.1", SeenIn: []LineRef{{ID: "line-1", File: "scan.txt", Line: 4}}}},
+		Claims: []Claim{{ID: "claim-1", HostIP: "10.0.0.1", Port: 8443, Protocol: "tcp", Statement: "10.0.0.1:8443 开放，服务 https", Support: []LineRef{{ID: "line-1", File: "scan.txt", Line: 4}}, Certainty: CertaintySingle}},
+	}
+	view, err := RenderWorkbench(pkg, ViewOptions{Section: "claims", Width: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(view, "\n"), "\n") {
+		if TerminalDisplayWidth(line) > 40 {
+			t.Fatalf("narrow terminal line width=%d: %q", TerminalDisplayWidth(line), line)
+		}
+	}
+	if !strings.Contains(view, "↳") || !strings.Contains(view, "scan.txt 第 4 行") {
+		t.Fatalf("narrow view lost wrapped evidence context:\n%s", view)
+	}
+}
+
+func TestClipTerminalCountsCJKDisplayWidth(t *testing.T) {
+	value := "案件证据工作台"
+	if got := TerminalDisplayWidth(value); got != 14 {
+		t.Fatalf("display width=%d, want 14", got)
+	}
+	clipped := ClipTerminal(value, 8)
+	if TerminalDisplayWidth(clipped) > 8 || !strings.HasSuffix(clipped, "…") {
+		t.Fatalf("clipped value=%q width=%d", clipped, TerminalDisplayWidth(clipped))
 	}
 }
 

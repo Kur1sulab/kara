@@ -5,10 +5,68 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Kur1sulab/kara/engine-go/bench"
 )
+
+func isInteractiveTerminal() bool {
+	info, err := os.Stderr.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func formatElapsed(elapsed time.Duration) string {
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	return fmt.Sprintf("%.3fs", elapsed.Seconds())
+}
+
+func terminalColumns() int {
+	if columns, err := strconv.Atoi(strings.TrimSpace(os.Getenv("COLUMNS"))); err == nil && columns >= 40 {
+		if columns > 240 {
+			return 240
+		}
+		return columns
+	}
+	return 80
+}
+
+func benchProgressLine(event bench.ProgressEvent, width int) string {
+	prefix := fmt.Sprintf("[%s] %s %d/%d · ", event.At.Format("15:04:05"), event.Stage, event.Current, event.Total)
+	suffix := fmt.Sprintf(" · 已用时 %s", formatElapsed(event.Elapsed))
+	available := width - bench.TerminalDisplayWidth(prefix) - bench.TerminalDisplayWidth(suffix)
+	if available < 1 {
+		available = 1
+	}
+	return prefix + bench.ClipTerminal(event.Detail, available) + suffix
+}
+
+func writeBenchProgress(event bench.ProgressEvent, out *strings.Builder) {
+	out.WriteString(benchProgressLine(event, terminalColumns()))
+	out.WriteByte('\n')
+}
+
+func writeBenchStartProgress(started time.Time, total int, out *strings.Builder) {
+	line := fmt.Sprintf("[%s] 准备导入 %d 份本地材料 · 已用时 %s",
+		started.Format("15:04:05"), total, formatElapsed(time.Since(started)))
+	out.WriteString(bench.ClipTerminal(line, terminalColumns()))
+	out.WriteByte('\n')
+}
+
+func writeBenchProgressToStderr(event bench.ProgressEvent) {
+	var line strings.Builder
+	writeBenchProgress(event, &line)
+	fmt.Fprint(os.Stderr, line.String())
+}
+
+func writeBenchStartProgressToStderr(started time.Time, total int) {
+	var line strings.Builder
+	writeBenchStartProgress(started, total, &line)
+	fmt.Fprint(os.Stderr, line.String())
+}
 
 // dispatchBench handles the local evidence workbench. Viewing an existing case
 // verifies it without rewriting the archive; only imports and rulings persist it.
@@ -43,6 +101,13 @@ func dispatchBench(args []string) int {
 	}
 	var pkg *bench.Package
 	var err error
+	started := time.Now()
+	progress := func(event bench.ProgressEvent) {
+		if machine || !isInteractiveTerminal() {
+			return
+		}
+		writeBenchProgressToStderr(event)
+	}
 	if len(inbox) > 0 {
 		paths, pathErr := collectBenchInputs(inbox)
 		if pathErr != nil {
@@ -53,7 +118,13 @@ func dispatchBench(args []string) int {
 			fmt.Printf("[!] bench 输入失败: %v\n", pathErr)
 			return 2
 		}
-		pkg, err = bench.Import(paths)
+		if !machine && isInteractiveTerminal() {
+			writeBenchStartProgressToStderr(started, len(paths))
+		}
+		if !machine && isInteractiveTerminal() {
+			progress = writeBenchProgressToStderr
+		}
+		pkg, err = bench.ImportWithProgress(paths, progress)
 		if err != nil {
 			if machine {
 				printBenchJSONError("import", err)
@@ -147,7 +218,12 @@ func dispatchBench(args []string) int {
 		return 0
 	}
 
-	view, err := bench.RenderSection(pkg, *section, *selectID)
+	view, err := bench.RenderWorkbench(pkg, bench.ViewOptions{
+		Section:  *section,
+		SelectID: *selectID,
+		Query:    *query,
+		Width:    terminalColumns(),
+	})
 	if err != nil {
 		fmt.Printf("[!] 渲染工作区失败: %v\n", err)
 		return 2
