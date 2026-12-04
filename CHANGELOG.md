@@ -3,6 +3,24 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 输出格式或数据库结构不兼容才走 major。
 
+## 1.15.0 — 2026-12-04
+
+### 新增 · 离线 golden 对拍（把 `t.Skip` 换成真断言）
+
+Python↔Go 的一致性此前已经退化成 `t.Skip`——测试永远是绿的，因为根本没跑。现在改成不联网、
+不启 Python 进程的离线对拍：
+
+- `internal/parity/normalize.go` 是唯一转换口径，`gen/main.go` 是生成器（`go generate ./internal/parity`）；
+- fixtures 全部由 `docs/parity-samples/` 派生，`testdata/PROVENANCE.md` 记来源与能否现跑：
+  `mock_matrix` 是真对拍（2026-10-07 留证的 py 列 vs 本次 Go 现跑，14/14 一致）；
+  其余 5 个是留证回放，文件里写明「证明 Go 现在 = Python 当年，不证明与今天的 Python 实现一致」；
+- 反向用例：少一条记录报红并点名、字段差异报红并点名、手改 fixture 会因逐字节回放而报红。
+
+### 修复 · 报告封面不再借用 Hermes 翅膀
+
+封面原先贴了一只 Hermes 的蚀刻翅膀（含套色偏移）。那是别人的品牌资产，去掉，品牌位改成
+`KARA` 字标 + 1px 套色微偏；新增 `TestRenderHTMLHasBrandNotBorrowedMark` 反向断言
+（报告里出现 `catalog-wing` / `--wing-mask` / `color-dodge` 直接红）。
 ## 1.14.1 — 2026-12-04
 
 ### 修复 · `engine-go/README.md` 整篇还是 yata 时代的文档
