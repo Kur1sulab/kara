@@ -624,10 +624,25 @@ def cmd_bench(ctx: Any, args: argparse.Namespace) -> int:
     export = local_path(getattr(args, "export", "") or "")
     if export:
         argv += ["--export", export]
+    query = getattr(args, "query", "") or ""
+    if query:
+        argv += ["--query", query]
+    fmt = getattr(args, "format", "") or ""
+    if fmt:
+        argv += ["--format", fmt]
     for name in ("claim", "choice", "by", "at", "note"):
         value = getattr(args, name, "") or ""
         if value:
             argv += ["--" + name, value]
+    ruling_id = getattr(args, "id", "") or ""
+    if ruling_id:
+        argv += ["--id", ruling_id]
+    reason = getattr(args, "reason", "") or ""
+    if reason:
+        argv += ["--reason", reason]
+    for spec in getattr(args, "evidence", []) or []:
+        if spec:
+            argv += ["--evidence", spec]
 
     try:
         return subprocess.run(argv).returncode
@@ -647,12 +662,19 @@ def add_subparsers(sub: Any) -> None:
                    choices=["inbox", "hosts", "claims", "dossier"],
                    help="工作区：收件箱/资产图/证据队列/交付包")
     p.add_argument("--select", default="", help="展开文件名、主机 IP 或断言 ID")
+    p.add_argument("--query", default="", help="按文件、主机、断言或原始行筛选")
+    p.add_argument("--format", default="", choices=["", "text", "json"],
+                   help="结果格式：text|json")
     p.add_argument("--export", default="", help="另存 Markdown 证据册")
     p.add_argument("--claim", default="", help="写人工裁定的断言 ID")
     p.add_argument("--choice", default="", help="裁定：采信左/采信右/存疑")
     p.add_argument("--by", default="", help="裁定署名")
     p.add_argument("--at", default="", help="裁定时间（RFC3339）")
     p.add_argument("--note", default="", help="裁定备注")
+    p.add_argument("--id", default="", help="裁定 ID（空=自动生成 ruling-<断言>-<序号>）")
+    p.add_argument("--reason", default="", help="裁定理由")
+    p.add_argument("--evidence", dest="evidence", action="append", default=[],
+                   help="裁定证据引用：原始行 ID 或 文件:行号，可重复")
     p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("diff", help="对账：新增 / 持续 / 未再出现（复测第一段）")

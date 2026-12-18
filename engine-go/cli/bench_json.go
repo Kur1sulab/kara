@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -10,18 +11,19 @@ import (
 )
 
 type benchMachineDocument struct {
-	Format     string              `json:"format"`
-	Entrypoint string              `json:"entrypoint"`
-	Command    string              `json:"command"`
-	Section    string              `json:"section"`
-	ViewState  string              `json:"view_state"`
-	CasePath   string              `json:"case_path,omitempty"`
-	ExportPath string              `json:"export_path,omitempty"`
-	Counts     benchMachineCounts  `json:"counts"`
-	Inputs     []benchMachineInput `json:"inputs"`
-	Hosts      []benchMachineHost  `json:"hosts"`
-	Claims     []benchMachineClaim `json:"claims"`
-	Receipt    benchMachineReceipt `json:"receipt"`
+	Format      string              `json:"format"`
+	Entrypoint  string              `json:"entrypoint"`
+	Command     string              `json:"command"`
+	Section     string              `json:"section"`
+	ViewState   string              `json:"view_state"`
+	CasePath    string              `json:"case_path,omitempty"`
+	ExportPath  string              `json:"export_path,omitempty"`
+	RulingsPath string              `json:"rulings_path,omitempty"`
+	Counts      benchMachineCounts  `json:"counts"`
+	Inputs      []benchMachineInput `json:"inputs"`
+	Hosts       []benchMachineHost  `json:"hosts"`
+	Claims      []benchMachineClaim `json:"claims"`
+	Receipt     benchMachineReceipt `json:"receipt"`
 }
 
 type benchMachineError struct {
@@ -67,10 +69,25 @@ type benchMachineHost struct {
 }
 
 type benchMachineRuling struct {
-	Choice string `json:"choice"`
-	By     string `json:"by"`
-	At     string `json:"at"`
-	Note   string `json:"note,omitempty"`
+	ID       string                       `json:"id,omitempty"`
+	Choice   string                       `json:"choice"`
+	By       string                       `json:"by"`
+	At       string                       `json:"at"`
+	Reason   string                       `json:"reason,omitempty"`
+	Note     string                       `json:"note,omitempty"`
+	Evidence []benchMachineRulingEvidence `json:"evidence"`
+}
+
+// benchMachineRulingEvidence carries the line number under both names: `line`
+// matches the support refs in this document, `no` matches LineRef's own
+// manifest field (RawLine.no).
+type benchMachineRulingEvidence struct {
+	ID        string `json:"id"`
+	File      string `json:"file"`
+	Line      int    `json:"line"`
+	No        int    `json:"no"`
+	Available bool   `json:"available"`
+	Raw       string `json:"raw,omitempty"`
 }
 
 type benchMachineClaim struct {
@@ -155,17 +172,18 @@ func buildBenchMachineDocument(original, pkg *bench.Package, options bench.ViewO
 		}
 	}
 	doc := benchMachineDocument{
-		Format:     "json",
-		Entrypoint: activeEntrypoint,
-		Command:    "bench",
-		Section:    benchSectionName(options.Section),
-		ViewState:  benchViewState(pkg),
-		CasePath:   redactText(filepath.Clean(caseDir)),
-		ExportPath: redactText(exportPath),
-		Counts:     counts,
-		Inputs:     make([]benchMachineInput, 0, len(pkg.Inputs)),
-		Hosts:      make([]benchMachineHost, 0, len(pkg.Hosts)),
-		Claims:     make([]benchMachineClaim, 0, len(pkg.Claims)),
+		Format:      "json",
+		Entrypoint:  activeEntrypoint,
+		Command:     "bench",
+		Section:     benchSectionName(options.Section),
+		ViewState:   benchViewState(pkg),
+		CasePath:    redactText(filepath.Clean(caseDir)),
+		ExportPath:  redactText(exportPath),
+		RulingsPath: benchRulingBookPath(caseDir),
+		Counts:      counts,
+		Inputs:      make([]benchMachineInput, 0, len(pkg.Inputs)),
+		Hosts:       make([]benchMachineHost, 0, len(pkg.Hosts)),
+		Claims:      make([]benchMachineClaim, 0, len(pkg.Claims)),
 	}
 	for _, input := range pkg.Inputs {
 		state := "已解析"
@@ -208,7 +226,7 @@ func buildBenchMachineDocument(original, pkg *bench.Package, options bench.ViewO
 		}
 		for _, ruling := range pkg.Rulings {
 			if ruling.ClaimID == claim.ID {
-				item.Rulings = append(item.Rulings, benchMachineRuling{Choice: ruling.Choice, By: redactText(ruling.By), At: ruling.At, Note: redactText(ruling.Note)})
+				item.Rulings = append(item.Rulings, machineRuling(lines, ruling))
 			}
 		}
 		doc.Claims = append(doc.Claims, item)
@@ -239,6 +257,43 @@ func machineRef(lines map[string]bench.RawLine, ref bench.LineRef) benchMachineR
 		}
 		return redactText(line.Raw)
 	}()}
+}
+
+// benchRulingBookPath exposes report/rulings.html only when the case actually
+// holds it, so a legacy bench-v1/v2 package without a ruling book does not
+// advertise a path that does not exist.
+func benchRulingBookPath(caseDir string) string {
+	if strings.TrimSpace(caseDir) == "" {
+		return ""
+	}
+	path := filepath.Join(filepath.Clean(caseDir), "report", "rulings.html")
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return redactText(path)
+}
+
+func machineRuling(lines map[string]bench.RawLine, ruling bench.Ruling) benchMachineRuling {
+	item := benchMachineRuling{
+		ID:       ruling.ID,
+		Choice:   ruling.Choice,
+		By:       redactText(ruling.By),
+		At:       ruling.At,
+		Reason:   redactText(ruling.Reason),
+		Note:     redactText(ruling.Note),
+		Evidence: make([]benchMachineRulingEvidence, 0, len(ruling.Evidence)),
+	}
+	for _, ref := range ruling.Evidence {
+		line, ok := lines[ref.ID]
+		match := ok && line.File == ref.File && line.Line == ref.Line
+		entry := benchMachineRulingEvidence{ID: ref.ID, File: redactText(ref.File), Line: ref.Line, No: ref.Line, Available: match}
+		if match {
+			entry.Raw = redactText(line.Raw)
+		}
+		item.Evidence = append(item.Evidence, entry)
+	}
+	return item
 }
 
 func claimHasRawEvidence(lines map[string]bench.RawLine, refs []bench.LineRef) bool {

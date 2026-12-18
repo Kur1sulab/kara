@@ -1,118 +1,89 @@
-# 空境报告 · KARA 视觉语言
+# 空境 KARA 报告 / 裁定册 · Apple Glass 视觉语言
 
-参照物只有两张（`~/products-design/wing-language/`，2026-12-04 交付）：
+> 2026-12-17：Wing / 纸本套色语言（v1.2）已整层 superseded。空境的生成物只剩一处视觉语言：
+> **Apple Glass**。旧语言的 token、刻线窄带、套色偏移与对应图形资产不得与玻璃 blur 混用；
+> 旧截图（`assets/`、`engine-go/out/report-sample/`、`engine-go/.qa/`）是历史样张，只作档案保留，不是现行规范。
 
-| 文件 | 尺寸 | 用途 |
+现行实现只有两个文件：
+
+| 产物 | 生成入口 | 模板 |
 |---|---|---|
-| `logo-full.png` | 3200×2000 | 完整标志：蓝版 + 绿/红套色分色 |
-| `wing-detail.png` | 760×520 | 刻线与网点放大：看断口、看错位量 |
+| `report.html`（litmus 报告） | `litmus/report.RenderHTML` / `WriteReports` | `engine-go/litmus/report/report.go` 的 `htmlHead` / `htmlTail` |
+| `report/rulings.html`（案件裁定册） | `bench.WriteCase` → `bench.RenderRulingBook` | `engine-go/bench/rulings.go` |
 
-矢量原件 `wing.svg`。下面 8 条全部是从这两张图上**量出来的数**，不是形容。每条都写明
-对应 `report.go` 的哪个选择器；铁律是**报告里不出现那只翅膀**（`TestRenderHTMLHasBrandNotBorrowedMark`
-卡着），借的只是这套分色/刻线的**做法**。
+## 1. 语义令牌（唯一固定值，R6）
 
----
+深色为默认主题（`<html data-theme="dark">`）；浅色只在 `:root[data-theme="light"]` 覆盖同名的结构令牌。
+两个入口各自内嵌同一套值，不在组件规则里写裸色值。
 
-## 1. 空场占 83%，图形只落在画面中段
+| token | dark | light |
+|---|---|---|
+| `--glass-bg` | `#0B0D12` | `#F6F7F9` |
+| `--glass-panel` | `rgba(22,25,32,.68)` | `rgba(255,255,255,.72)` |
+| `--glass-panel-strong` | `rgba(28,32,41,.82)` | `rgba(255,255,255,.90)` |
+| `--glass-panel-solid` | `#171B24` | `#FFFFFF` |
+| `--glass-line` | `rgba(242,244,248,.14)` | `rgba(17,24,39,.16)` |
+| `--glass-line-strong` | `rgba(242,244,248,.28)` | `rgba(17,24,39,.30)` |
+| `--glass-text` | `#F2F4F8` | `#111827` |
+| `--glass-muted` | `#A8B0BE` | `#4B5563` |
+| `--glass-faint` | `#7B8492` | `#5B6472` |
+| `--glass-accent` | `#5AA9FF` | `#0B5CCC` |
+| `--glass-accent-hover` | `#8BC4FF` | `#08479D` |
+| `--glass-inverse-text` | `#FFFFFF` | `#FFFFFF` |
 
-`logo-full.png` 全图 3200×2000：有彩像素 16.63%，**无墨 83.37%**；墨迹 bbox 是
-x[158..3006]、y[400..1614]——上留 20%、下留 19.3%、左 4.9%、右 6.1%，整只标志压在中间一条
-横向带上，四周是空的。
+语义色只做小面积：`--glass-ok` / `--glass-warn` / `--glass-danger` 只出现在 6px 状态点、
+2px 严重度左沿或短标签上，不铺底色块。结构令牌：`--radius-panel:16px`、`--radius-control:10px`、
+`--radius-tag:8px`、`--row:34px`、`--row-head:28px`。
 
-→ 封面不做居中构图、不铺满：内容左对齐版心，标题区以上全部留空；`cover` 用
-`min-height:calc(100vh - 46px)` 把空场撑满一屏。**空场是主体，不是留白不够。**
+## 2. 玻璃面板
 
-## 2. 一条刃 = 1px 发丝线 + 一片点阵
+```css
+.panel,.card{background:var(--glass-panel);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+ border:1px solid var(--glass-line);border-radius:16px;box-shadow:inset 0 1px 0 var(--glass-inset)}
+```
 
-沿蓝版横切，连续蓝段的长度分布是 p10 **5px**、中位 **15px**、p90 67px（3200 宽）。短段就是
-刃口的发丝线，长段才是实心刃体；两者的**边界永远是 1px 级**。
+- 厚度只来自 1px inset 内高光与半透明面板，**禁**渐变（无 `linear-gradient` / `radial-gradient`）、
+  **禁** `text-shadow` / 发光投影 / 假光斑。
+- 底是纯色 `--glass-bg`，没有第二层纹理或点阵。
+- 面板内长 token（URL、UUID、hash、路径）一律 `overflow-wrap:anywhere`；数字 `tabular-nums`。
 
-→ 报告里所有分隔一律 1px：`--line` / `--line-strong` 只改亮度不改粗细，`h2` 下沿、页眉
-`masthead` 底线、`footer` 顶线、`pre` 边框、表头底线全 1px。**没有 2px 装饰线**（唯一例外是
-严重度左沿 2px，见 §7）。
+## 3. 品牌位 = KARA 纯文本
 
-## 3. 密度靠断口，不靠灰
+- 报告与裁定册的品牌位都是 `<span class="brand-name">KARA</span>`：只换字号/字距，
+  不套色、不加副本、不画图形。**报告与裁定册里没有 `<svg>` / `<img>` / 任何外部资产。**
+- 反向断言（不删除，只跟随语言反转）：`report_brand_test.go` 与 `bench/rulings_test.go`
+  卡住 `wing.svg`、`--wing-`、`.wing`、`brand-rule`、`brand-word`、`fringe`、`--plate`、
+  `mix-blend-mode`、`color-dodge` 不得回到模板里；品牌位必须是 KARA 文本。
 
-`wing-detail.png` 逐像素分类（x420–520 / y150–175 那一片、共 25 行）：绿边断成 **3–6px 的短段**，
-段与段之间留 **3–5px 空档**；蓝版是实心的，只有边缘被咬出缺口。全图没有一个灰阶像素，深浅全靠
-「这块地方墨多还是少」。
+## 4. 主题切换是真实交互
 
-→ 报告里需要「氛围」时用点屏近似这个密度（1px 点 / 6px 节距，第二层 12px 节距补疏密，
-`mask-image` 让右侧衰减）；**这只是对密度的近似，不是从图上直接量到的点距**。禁止用
-`linear-gradient` 铺底色。
+- `report.html`：`#theme-toggle` 切换 `document.documentElement[data-theme]`，写入
+  `localStorage` 键 `kara-report-theme`；刷新后脚本先读回该键。
+- `report/rulings.html`：同一个按钮与逻辑，键为 `kara-rulings-theme`。
+- 默认（无存储）是 dark；两套主题共用同一结构令牌，只换值。打印走 `@media print`：
+  白底黑字、关掉玻璃与切换按钮。
 
-## 4. 套色是错位 1–2px，红永远比绿细
+## 5. 信息结构与桌面密度不变
 
-分色统计（3200×2000 全图）：蓝 **11.08%**、绿 **2.36%**、红 **3.19%**、空场 83.37%。
-横向切面上红段中位 **6px**、绿段中位 **23px**（同宽 3200）→ 折到 1040 版心是红 **2px**、绿 **7px**：
-绿是沿刃口外扩的一条边，红更细、贴着内侧。
+换的是表达层，不是字段：`sev`（6px 点 + 2px 左沿）、`badge`、`tag`、`kv`、`card`、
+表头 28px / 行 34px、等宽数字右对齐、`overflow-wrap:anywhere` 全部保留；
+裁定册逐条显示 `id / 断言 / 选择 / 署名 / 时间 / 理由 / 原始行证据`（`file 第 N 行` + 原文）。
+无裁定时输出 `data-state="empty"` 的可读空态，并把未裁定的矛盾断言列在「待裁定矛盾」一节，
+**未裁定不渲染成安全**。
 
-→ 字标 `.brand-word` = KARA 本体 + 绿副本 `+1.5px/+1px`、红副本 `-1.5px/-1px`
-（`mix-blend-mode:multiply`，透明度 `.22`）；`.brand-rule` 同样用 `multiply/.22`，绿版下移 1px 只画
-前 96px、红版上移 1px 只画前 56px。**全套彩色只此两处 + 严重度点与左沿。**
+## 6. 克制排版与可读性（litmus `report.html`）
 
-## 5. 边缘会断成点，断口就是「没对准」
-
-`wing-detail.png` 里绿边不是一根连续描边，是一串短段接点阵；密度不够的位置直接断掉，端点不封口。
-
-→ 允许断：`.brand-rule::before/::after` 只覆盖起手 96/56px 就停，不做从头包到尾的描边；
-`info` 状态的严重度点是**空心环**（`inset 0 0 0 1px`）而不是实心，用来表达「未验证/未知」，
-不加第三只颜色。
-
-## 6. 纸面色版：暖白纸、蓝版与原图红绿分色
-
-报告屏幕端默认回到纸本：底 `#f6f4ef`、面板 `#fbfaf7`、墨 `#12141a`、线 `rgba(18,20,26,.16)`。
-主色仍是蓝 `#1e05e6`，状态色仍只用原图采样的绿 `#3a6d0d` 与红 `#6c080d`；叠印事故色
-`#8b6a09` 只作为取色参考，不单独渲染。中间调只能用文字/线的透明度与点阵产生，**不铺彩色面**。
-
-→ 调色板 `--plate` / `--fringe-g` / `--fringe-r` + 三档 `--surface-*`；打印覆写为白底黑字，
-套色与窄带关闭。**不引入蓝绿红之外的第四种彩色，不铺大面积色块。**
-
-## 7. 彩色只活在「没对准」和「状态」两个语境
-
-图上没有一处彩色是「为了好看」铺的面：绿/红只出现在版与版的错位处（§4）和叠印事故色（§6）。
-
-→ 报告里彩色只出现在：字标错位、1px 横线错位、严重度点与 2px 左沿。表格**不铺底色**，严重度
-写成 `.sev`（6px 点 + 字），`critical/high` 使用原图红 `#6c080d` 点与 2px 左沿，`medium/low`
-使用原图绿 `#3a6d0d`（`low` 为空心点），`info` 使用墨灰空心点；打印全部收成黑白。
-
-## 8. 尺寸按比例折，不按感觉折
-
-上面所有量都是 3200 宽下的像素（点径 9–14、红段 6、绿段 23、蓝发丝 5–15）。报告版心 1040，
-比例 3.1：点 1px、红 2px、绿 7px、线 1px。封面刻线窄带取 56px 高，在 1280×900 下占 **6.2%**
-（上限 8%），贴封面下缘出血（`width:100vw` + `margin:0 calc(50% - 50vw)`）。
-
-→ 所有新元素先问「图上多宽，除以 3.1 是多少」，再写 CSS。数字统一 `tabular-nums` +
-右对齐（`td.num`），表头 28px / 行 34px 固定节距，和网点的等距逻辑一致。
-
----
-
-## 9. 浅色 / 纸本（屏幕默认，打印同源）
-
-- 屏幕端默认纸色 `#f6f4ef`、墨 `#12141a`、线 `rgba(18,20,26,.16)`；面板只抬到 `#fbfaf7`，不铺灰块。三级小字使用 `#6b7079`，在纸面上实测 4.53:1。
-- 主色固定为 `#1e05e6`；字标套色使用原图采样绿 `#3a6d0d` / 红 `#6c080d`，`mix-blend-mode:multiply` + `.22`，只做错位副本。
-- 刻线窄带只用黑墨 6–8% 的点/细线纹理；严重度只保留 6px 点与 2px 左沿，禁止严重度铺色块。
-- 正文、次级文字与小字按纸面实测保持 ≥7:1 / ≥4.5:1；不能靠透明度把文字压淡，未知态用空心点表达。
-- 打印沿用纸本结构但把底抬到 `#fff`、文字收成 `#12141a`；套色副本与刻线窄带关闭，不另起一套暗色主题。
-
----
-
-## 落地对照
-
-| 图上的规则 | 报告里的实现 |
-|---|---|
-| §1 空场 83% | `.cover{min-height:calc(100vh - 46px)}`、`.spacer{flex:1}` |
-| §2 1px 线 | `.masthead` / `h2` / `footer` / `pre` / `thead th` 全 1px |
-| §3 网点 | `.band` 双层点屏 + `mask-image`，节距 6px / 12px |
-| §4 套色错位 | `.brand-word::before/::after`、`.brand-rule::before/::after` |
-| §5 断口 | `.brand-rule` 偏移只画 96/56px；`.sev.s-info i` 空心 |
-| §6 纸面色版 | `:root` 的 `--bg` / `--ink` / `--plate` / `--fringe-*` / `--surface-*` |
-| §7 彩色克制 | 仅字标套色、`.sev`、严重度行 2px 左沿；打印覆写黑白 |
-| §8 比例折算 | `--row:34px` / `--row-head:28px` / `.band{height:56px}` |
+- 封面是紧凑抬头，不是整屏空场：`.cover` 不设 `min-height` / `100vh`，没有 `.spacer`，也去掉了单独的 kicker 行；
+  封面字标 24px、`h1` 28px/1.2、`h2` 上边距 34px。桌面密度仍是 `--row:34px` / `--row-head:28px`、`14px/1.55` 正文。
+- 正文 / 发现 / 覆盖 / 证据不靠 faint 撑层级：`.kv`、`pre` 与表格正文用 `--glass-text`；表头、`.tag`、
+  `.meta`、`footer` 与 `sev.s-info` / `badge.info` 用 `--glass-muted`。深/浅两主题的 token 值不变。
+- 段落节奏：`.kv` 13px/1.65、5px 段距；`pre` 12.5px/1.68；单元格行高 1.55；卡片内边距 18px 22px。
+- 打印：`@media print` 11pt/1.6 白纸黑字，`--glass-muted:#374151`、`--glass-faint:#4B5563`；
+  封面不再强制单独分页（`break-after:auto`），表头跨页重复，`pre` / `.kv` / `tr` 避免页内截断，并移除 backdrop blur。
+- `KARA` 字标、主题切换、PoC / 原始证据引用与覆盖三态点样式保持不变。
 
 ## 不做
 
-- 不出现翅膀及其剪影、描边、单色或旋转改写（测试卡着）。
-- 不用渐变做面、不用投影、不用圆角 >6px、不引入第四种彩色。
-- 打印稿不留套色层：白底黑字，`.brand-word::before/::after` 与 `.band` 整条 `display:none`，
-  1px 线转黑；封面 `break-after:page`。
+- 不出现 Wings 图形或其剪影、描边、单色、旋转改写，也不保留套色偏移。
+- 不用渐变做面、不用发光、不引外部字体或外部资源。
+- 不为报告另起 Web 服务：产物仍是断网双击可开的自包含 HTML。
