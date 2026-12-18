@@ -85,7 +85,11 @@ func dispatchBench(args []string) int {
 	by := fs.String("by", "", "人工裁定署名")
 	at := fs.String("at", "", "人工裁定时间（RFC3339；空=本机时间）")
 	note := fs.String("note", "", "人工裁定备注")
-	usage := "bench [--inbox file|dir] [--case dir] [--section inbox|hosts|claims|dossier] [--select id] [--query text] [--format text|json] [--export path] [--claim id --choice ... --by ...]"
+	reason := fs.String("reason", "", "人工裁定理由")
+	rulingID := fs.String("id", "", "人工裁定 ID（空=自动生成 ruling-<断言>-<序号>）")
+	var evidence stringListFlag
+	fs.Var(&evidence, "evidence", "裁定证据引用：原始行 ID 或 文件:行号（可重复）")
+	usage := "bench [--inbox file|dir] [--case dir] [--section inbox|hosts|claims|dossier] [--select id] [--query text] [--format text|json] [--export path] [--claim id --choice ... --by ... [--id id] [--reason text] [--evidence raw-id|file:no]]"
 	if c := parseOrUsage(fs, args, "bench", usage); c != -1 {
 		return c
 	}
@@ -145,7 +149,9 @@ func dispatchBench(args []string) int {
 		}
 	}
 
-	recordRuling := strings.TrimSpace(*claimID) != "" || strings.TrimSpace(*choice) != "" || strings.TrimSpace(*by) != ""
+	recordRuling := strings.TrimSpace(*claimID) != "" || strings.TrimSpace(*choice) != "" ||
+		strings.TrimSpace(*by) != "" || strings.TrimSpace(*rulingID) != "" ||
+		strings.TrimSpace(*reason) != "" || len(evidence) > 0
 	if recordRuling {
 		if strings.TrimSpace(*claimID) == "" || strings.TrimSpace(*choice) == "" || strings.TrimSpace(*by) == "" {
 			if machine {
@@ -155,7 +161,19 @@ func dispatchBench(args []string) int {
 			fmt.Println("[!] 裁定需要 --claim、--choice、--by")
 			return 2
 		}
-		if err := bench.AddRuling(pkg, bench.Ruling{ClaimID: *claimID, Choice: *choice, By: *by, At: *at, Note: *note}); err != nil {
+		refs, refErr := bench.ResolveEvidenceRefs(pkg, evidence)
+		if refErr != nil {
+			if machine {
+				printBenchJSONError("ruling", refErr)
+				return 2
+			}
+			fmt.Printf("[!] 写入裁定失败: %v\n", refErr)
+			return 2
+		}
+		if err := bench.AddRuling(pkg, bench.Ruling{
+			ID: *rulingID, ClaimID: *claimID, Choice: *choice, By: *by, At: *at,
+			Reason: *reason, Evidence: refs, Note: *note,
+		}); err != nil {
 			if machine {
 				printBenchJSONError("ruling", err)
 				return 2
@@ -164,7 +182,11 @@ func dispatchBench(args []string) int {
 			return 2
 		}
 		if !machine {
-			fmt.Printf("[+] 裁定已记录：%s（署名：%s）\n", *claimID, *by)
+			recorded := *claimID
+			if len(pkg.Rulings) > 0 && pkg.Rulings[len(pkg.Rulings)-1].ID != "" {
+				recorded += " → " + pkg.Rulings[len(pkg.Rulings)-1].ID
+			}
+			fmt.Printf("[+] 裁定已记录：%s（署名：%s）\n", recorded, *by)
 		}
 	}
 	if err := bench.ValidateSection(*section); err != nil {
@@ -176,6 +198,13 @@ func dispatchBench(args []string) int {
 		return 2
 	}
 
+	willWrite := len(inbox) > 0 || recordRuling
+	if willWrite {
+		// WriteCase seals the static ruling book and stamps the current
+		// manifest version; render the dossier against that version so its
+		// ruling-book pointer matches what the case will hold.
+		pkg.Version = bench.PackageVersion
+	}
 	md, err := bench.RenderDossier(pkg)
 	if err != nil {
 		if machine {
@@ -185,7 +214,7 @@ func dispatchBench(args []string) int {
 		fmt.Printf("[!] 渲染证据册失败: %v\n", err)
 		return 1
 	}
-	if len(inbox) > 0 || recordRuling {
+	if willWrite {
 		if err := bench.WriteCase(dir, pkg, md); err != nil {
 			if machine {
 				printBenchJSONError("write", err)
@@ -231,6 +260,11 @@ func dispatchBench(args []string) int {
 	fmt.Print(view)
 	if *section != "dossier" {
 		fmt.Printf("\n[+] 证据册：%s\n", filepath.Join(dir, "report", "evidence.md"))
+	}
+	// Legacy cases have no ruling book on disk; never point at a missing file.
+	bookPath := filepath.Join(dir, "report", "rulings.html")
+	if info, statErr := os.Stat(bookPath); statErr == nil && info.Mode().IsRegular() {
+		fmt.Printf("[+] 裁定册：%s\n", bookPath)
 	}
 	return 0
 }

@@ -334,7 +334,7 @@ func TestCaseIntegrityRejectsAliasedRawEntries(t *testing.T) {
 func writeIntegrityFixture(t *testing.T, storedName, content string) (string, string, *Package) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "case")
-	pkg := &Package{Version: "bench-v1", Inputs: []InputFile{{
+	pkg := &Package{Version: "bench-v3", Inputs: []InputFile{{
 		File: "SYNTHETIC_NAME_MARKER.txt", SourcePath: "SYNTHETIC_PATH_MARKER", StoredName: storedName,
 		SHA: fmt.Sprintf("%x", sha256.Sum256([]byte(content))), Bytes: len(content), Content: []byte(content),
 	}}}

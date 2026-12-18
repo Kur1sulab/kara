@@ -22,7 +22,9 @@ func sourceLabel(ref LineRef) string {
 }
 
 func rawForRef(lines map[string]RawLine, ref LineRef) string {
-	if line, ok := lines[ref.ID]; ok {
+	// Only a ref that agrees with the RawLine's own file and line number may
+	// be labelled with its text; anything else is shown as not loaded.
+	if line, ok := lines[ref.ID]; ok && line.File == ref.File && line.Line == ref.Line {
 		return line.Raw
 	}
 	return "（原始行未载入）"
@@ -49,6 +51,20 @@ func claimRulingText(pkg *Package, claimID string) string {
 		return "未裁定"
 	}
 	return strings.Join(values, "；")
+}
+
+// packageHasRulingBook reports whether the static ruling book belongs to this
+// package: new sealed cases (bench-v3) always carry one, and a legacy case
+// only when its manifest already sealed it.
+func packageHasRulingBook(pkg *Package) bool {
+	if pkg == nil {
+		return false
+	}
+	if pkg.Version == PackageVersion {
+		return true
+	}
+	_, sealed := pkg.SHA256Manifest[rulingsPath]
+	return sealed
 }
 
 // RenderDossier renders a self-contained Markdown evidence book. Every claim
@@ -137,6 +153,11 @@ func RenderDossier(pkg *Package) (string, error) {
 			b.WriteString(fmt.Sprintf("| %s | %s | %s | %s | %s |\n", ruling.ClaimID, ruling.Choice, escapeTable(ruling.By), ruling.At, escapeTable(ruling.Note)))
 		}
 		b.WriteString("\n")
+	}
+	if packageHasRulingBook(pkg) {
+		b.WriteString("静态裁定册：`report/rulings.html`（与本证据册同目录，逐条显示裁定 ID、理由与原始行证据）。\n\n")
+	} else {
+		b.WriteString("静态裁定册：旧版案件包无静态裁定册。\n\n")
 	}
 
 	b.WriteString("## 覆盖与未解析\n\n")
@@ -575,6 +596,13 @@ func filterPackage(pkg *Package, query string) *Package {
 				selectedClaims[claim.ID] = true
 			}
 		}
+		for _, ruling := range rulingFor(pkg, claim.ID) {
+			for _, ref := range ruling.Evidence {
+				if selectedLines[ref.ID] || selectedInputs[ref.File] {
+					selectedClaims[claim.ID] = true
+				}
+			}
+		}
 	}
 	for _, claim := range pkg.Claims {
 		if !selectedClaims[claim.ID] {
@@ -583,6 +611,18 @@ func filterPackage(pkg *Package, query string) *Package {
 		out.Claims = append(out.Claims, claim)
 		selectedHosts[claim.HostIP] = true
 		for _, ref := range claim.Support {
+			selectedLines[ref.ID] = true
+			selectedInputs[ref.File] = true
+		}
+	}
+	// A ruling is evidence too: lines it cites belong to the closure of the
+	// selected claim, otherwise a filtered view would show a ruling whose
+	// raw line disappeared.
+	for _, ruling := range pkg.Rulings {
+		if !selectedClaims[ruling.ClaimID] {
+			continue
+		}
+		for _, ref := range ruling.Evidence {
 			selectedLines[ref.ID] = true
 			selectedInputs[ref.File] = true
 		}

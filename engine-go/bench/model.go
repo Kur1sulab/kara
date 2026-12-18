@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -101,12 +102,17 @@ type Claim struct {
 }
 
 // Ruling is a human decision kept separate from machine-produced Claim data.
+// ID, Reason and Evidence are optional so bench-v1/v2 packages written before
+// the ruling queue stay readable; ID is assigned by AddRuling when empty.
 type Ruling struct {
-	ClaimID string `json:"claim"`
-	Choice  string `json:"choice"`
-	By      string `json:"by"`
-	At      string `json:"at"`
-	Note    string `json:"note,omitempty"`
+	ID       string    `json:"id,omitempty"`
+	ClaimID  string    `json:"claim"`
+	Choice   string    `json:"choice"`
+	By       string    `json:"by"`
+	At       string    `json:"at"`
+	Reason   string    `json:"reason,omitempty"`
+	Evidence []LineRef `json:"evidence,omitempty"`
+	Note     string    `json:"note,omitempty"`
 }
 
 // Package is the complete local case package.
@@ -223,8 +229,13 @@ func coverageGaps(scope []string, hosts []Host) []string {
 	return gaps
 }
 
+// PackageVersion is the manifest version stamped on newly sealed cases. It is
+// the first format that requires the static ruling book (report/rulings.html)
+// to be sealed in sha256_manifest; bench-v1/v2 stay readable as legacy cases.
+const PackageVersion = "bench-v3"
+
 func newPackage() *Package {
-	return &Package{Version: "bench-v2", GeneratedAt: time.Now().Format(time.RFC3339)}
+	return &Package{Version: PackageVersion, GeneratedAt: time.Now().Format(time.RFC3339)}
 }
 
 func lineRef(line RawLine) LineRef {
@@ -258,7 +269,10 @@ func validateChoice(choice string) (string, error) {
 }
 
 // AddRuling validates and appends a signed human decision. A missing timestamp
-// is filled from the local clock; a missing signer is always an error.
+// is filled from the local clock; a missing signer is always an error. It is
+// the only append path: an empty ID is derived deterministically from the
+// claim and the next ordinal, and every evidence reference must resolve to a
+// raw line already archived in the package.
 func AddRuling(pkg *Package, ruling Ruling) error {
 	if pkg == nil {
 		return errors.New("案件包为空")
@@ -285,6 +299,20 @@ func AddRuling(pkg *Package, ruling Ruling) error {
 	}
 	ruling.Choice = choice
 	ruling.By = strings.TrimSpace(ruling.By)
+	ruling.ID = strings.TrimSpace(ruling.ID)
+	if ruling.ID == "" {
+		ruling.ID = nextRulingID(pkg, ruling.ClaimID)
+	} else if rulingIDTaken(pkg, ruling.ID) {
+		return fmt.Errorf("裁定 ID %q 重复", ruling.ID)
+	}
+	if len(ruling.Evidence) > 0 {
+		refs, err := normalizeEvidenceRefs(pkg, ruling.Evidence)
+		if err != nil {
+			return err
+		}
+		ruling.Evidence = refs
+	}
+	ruling.Reason = strings.TrimSpace(ruling.Reason)
 	if strings.TrimSpace(ruling.At) == "" {
 		ruling.At = time.Now().Format(time.RFC3339)
 	} else if _, err := time.Parse(time.RFC3339, strings.TrimSpace(ruling.At)); err != nil {
@@ -294,6 +322,145 @@ func AddRuling(pkg *Package, ruling Ruling) error {
 	}
 	pkg.Rulings = append(pkg.Rulings, ruling)
 	return nil
+}
+
+func rulingIDTaken(pkg *Package, id string) bool {
+	for _, ruling := range pkg.Rulings {
+		if ruling.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// nextRulingID derives the next stable ruling-<claim>-<ordinal> identifier.
+// The ordinal continues the highest existing ordinal for the same claim so a
+// re-opened case never reuses an identifier.
+func nextRulingID(pkg *Package, claimID string) string {
+	prefix := "ruling-" + claimID + "-"
+	ordinal := 0
+	for _, ruling := range pkg.Rulings {
+		rest, ok := strings.CutPrefix(ruling.ID, prefix)
+		if !ok {
+			continue
+		}
+		if n, err := strconv.Atoi(rest); err == nil && n > ordinal {
+			ordinal = n
+		}
+	}
+	for {
+		ordinal++
+		candidate := prefix + strconv.Itoa(ordinal)
+		if !rulingIDTaken(pkg, candidate) {
+			return candidate
+		}
+	}
+}
+
+// normalizeEvidenceRefs resolves each ruling evidence ref against the archived
+// raw lines. A ref may name the raw line by ID, by file:no, or by both: missing
+// coordinates are filled from the RawLine, any disagreement is an error, and
+// duplicate refs collapse so one raw line is cited once.
+func normalizeEvidenceRefs(pkg *Package, refs []LineRef) ([]LineRef, error) {
+	lines := lineByID(pkg)
+	resolved := make([]LineRef, 0, len(refs))
+	seen := make(map[string]bool, len(refs))
+	for _, ref := range refs {
+		line, err := resolveEvidenceRef(lines, ref)
+		if err != nil {
+			return nil, err
+		}
+		if seen[line.ID] {
+			continue
+		}
+		seen[line.ID] = true
+		resolved = append(resolved, lineRef(line))
+	}
+	return resolved, nil
+}
+
+func resolveEvidenceRef(lines map[string]RawLine, ref LineRef) (RawLine, error) {
+	id := strings.TrimSpace(ref.ID)
+	file := strings.TrimSpace(ref.File)
+	if id != "" {
+		line, ok := lines[id]
+		if !ok {
+			return RawLine{}, fmt.Errorf("裁定引用的原始行不存在（%s）", id)
+		}
+		if file != "" && file != line.File {
+			return RawLine{}, fmt.Errorf("裁定引用的原始行不一致（%s 属于 %s，不是 %s）", id, line.File, file)
+		}
+		if ref.Line != 0 && ref.Line != line.Line {
+			return RawLine{}, fmt.Errorf("裁定引用的原始行不一致（%s 位于第 %d 行，不是第 %d 行）", id, line.Line, ref.Line)
+		}
+		return line, nil
+	}
+	if file != "" && ref.Line > 0 {
+		if line, ok := lineByFileNo(lines, file, ref.Line); ok {
+			return line, nil
+		}
+		return RawLine{}, fmt.Errorf("裁定引用的原始行不存在（%s 第 %d 行）", file, ref.Line)
+	}
+	return RawLine{}, fmt.Errorf("裁定引用的原始行缺少 ID 或 文件:行号")
+}
+
+func lineByFileNo(lines map[string]RawLine, file string, no int) (RawLine, bool) {
+	for _, line := range lines {
+		if line.File == file && line.Line == no {
+			return line, true
+		}
+	}
+	return RawLine{}, false
+}
+
+// ResolveEvidenceRefs parses CLI-facing evidence specs against the archived
+// raw lines. A spec is a raw line id (line-0004) or file:no (scan.txt:4,
+// also file#4); both follow RawLine's own id/file/no fields. Empty or
+// unresolvable specs are rejected so a ruling never cites a line the case
+// does not hold.
+func ResolveEvidenceRefs(pkg *Package, specs []string) ([]LineRef, error) {
+	if pkg == nil {
+		return nil, errors.New("案件包为空")
+	}
+	lines := lineByID(pkg)
+	refs := make([]LineRef, 0, len(specs))
+	for _, spec := range specs {
+		spec = strings.TrimSpace(spec)
+		if spec == "" {
+			return nil, errors.New("证据引用为空（用原始行 ID 或 文件:行号）")
+		}
+		if line, ok := lines[spec]; ok {
+			refs = append(refs, lineRef(line))
+			continue
+		}
+		file, no, ok := splitEvidenceFileNo(spec)
+		if !ok {
+			return nil, fmt.Errorf("无效的证据引用 %q（用原始行 ID 或 文件:行号）", spec)
+		}
+		line, found := lineByFileNo(lines, file, no)
+		if !found {
+			return nil, fmt.Errorf("证据引用的原始行不存在（%s 第 %d 行）", file, no)
+		}
+		refs = append(refs, lineRef(line))
+	}
+	return refs, nil
+}
+
+func splitEvidenceFileNo(spec string) (string, int, bool) {
+	idx := strings.LastIndexAny(spec, ":#")
+	if idx <= 0 {
+		return "", 0, false
+	}
+	file := strings.TrimSpace(spec[:idx])
+	noText := strings.TrimSpace(spec[idx+1:])
+	if file == "" || noText == "" {
+		return "", 0, false
+	}
+	no, err := strconv.Atoi(noText)
+	if err != nil || no < 1 {
+		return "", 0, false
+	}
+	return file, no, true
 }
 
 func rulingFor(pkg *Package, claimID string) []Ruling {

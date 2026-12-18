@@ -218,6 +218,98 @@ class TestIdentifier(unittest.TestCase):
         self.assertEqual(seen["argv"][-1], "-")
 
 
+class TestBenchRulingFlags(unittest.TestCase):
+    """bench：人工裁定的新 flags 由 vc 包装原样转发到 Go 引擎。"""
+
+    def _stub_engine(self, d):
+        eng = os.path.join(d, "sweep")
+        with open(eng, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\n")
+        os.chmod(eng, 0o755)
+        return eng
+
+    def test_ruling_flags_registered(self):
+        args = cli.build_parser().parse_args(
+            ["bench", "--claim", "claim-0001", "--choice", "存疑", "--by", "审计员",
+             "--id", "ruling-1", "--reason", "需人工复核",
+             "--evidence", "scan.txt:3", "--evidence", "line-0003",
+             "--evidence", "scan.txt#4", "--query", "10.0.0.1", "--format", "json"])
+        self.assertEqual(args.claim, "claim-0001")
+        self.assertEqual(args.choice, "存疑")
+        self.assertEqual(args.by, "审计员")
+        self.assertEqual(args.id, "ruling-1")
+        self.assertEqual(args.reason, "需人工复核")
+        self.assertEqual(args.evidence, ["scan.txt:3", "line-0003", "scan.txt#4"])
+        self.assertEqual(args.query, "10.0.0.1")
+        self.assertEqual(args.format, "json")
+        # 旧 flags 仍在
+        for name in ("at", "note", "select", "export", "case", "section"):
+            self.assertTrue(hasattr(args, name), name)
+
+    def test_forwards_old_and_new_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            eng = self._stub_engine(d)
+            args = cli.build_parser().parse_args(
+                ["--engine", eng, "bench", "--claim", "claim-0001", "--choice", "存疑",
+                 "--by", "审计员", "--at", "2026-12-17T11:00:00+08:00", "--note", "备注",
+                 "--id", "ruling-1", "--reason", "需人工复核",
+                 "--evidence", "scan.txt:3", "--evidence", "line-0003",
+                 "--query", "10.0.0.1", "--format", "json",
+                 "--case", "case", "--section", "claims"])
+            seen = {}
+
+            class _R:
+                returncode = 0
+
+            old_run = ex.subprocess.run
+            old_pwd = os.environ.get("KARA_ORIG_PWD")
+            try:
+                os.environ["KARA_ORIG_PWD"] = d
+                ex.subprocess.run = lambda argv, **kw: (seen.setdefault("argv", argv), _R())[1]
+                self.assertEqual(ex.cmd_bench(None, args), 0)
+            finally:
+                ex.subprocess.run = old_run
+                if old_pwd is None:
+                    os.environ.pop("KARA_ORIG_PWD", None)
+                else:
+                    os.environ["KARA_ORIG_PWD"] = old_pwd
+            argv = seen["argv"]
+            self.assertEqual(argv[:2], [eng, "bench"])
+            pairs = [argv[i:i + 2] for i in range(len(argv) - 1)]
+            for pair in (["--claim", "claim-0001"], ["--choice", "存疑"], ["--by", "审计员"],
+                         ["--at", "2026-12-17T11:00:00+08:00"], ["--note", "备注"],
+                         ["--id", "ruling-1"], ["--reason", "需人工复核"],
+                         ["--evidence", "scan.txt:3"], ["--evidence", "line-0003"],
+                         ["--query", "10.0.0.1"], ["--format", "json"],
+                         ["--case", os.path.join(d, "case")], ["--section", "claims"]):
+                self.assertIn(pair, pairs, pair)
+            self.assertEqual(argv.count("--evidence"), 2)
+
+    def test_no_ruling_flags_keeps_argv_clean(self):
+        with tempfile.TemporaryDirectory() as d:
+            eng = self._stub_engine(d)
+            args = cli.build_parser().parse_args(["--engine", eng, "bench", "--case", "c"])
+            seen = {}
+
+            class _R:
+                returncode = 0
+
+            old_run = ex.subprocess.run
+            old_pwd = os.environ.get("KARA_ORIG_PWD")
+            try:
+                os.environ["KARA_ORIG_PWD"] = d
+                ex.subprocess.run = lambda argv, **kw: (seen.setdefault("argv", argv), _R())[1]
+                self.assertEqual(ex.cmd_bench(None, args), 0)
+            finally:
+                ex.subprocess.run = old_run
+                if old_pwd is None:
+                    os.environ.pop("KARA_ORIG_PWD", None)
+                else:
+                    os.environ["KARA_ORIG_PWD"] = old_pwd
+            for flag in ("--id", "--reason", "--evidence", "--claim", "--choice", "--by"):
+                self.assertNotIn(flag, seen["argv"], flag)
+
+
 class TestRegistration(unittest.TestCase):
     def test_new_subcommands_registered(self):
         ap = cli.build_parser()

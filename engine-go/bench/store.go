@@ -15,6 +15,7 @@ const (
 	reportDir     = "report"
 	decisionsPath = evidenceDir + "/decisions.json"
 	dossierPath   = reportDir + "/evidence.md"
+	rulingsPath   = reportDir + "/rulings.html"
 )
 
 // WriteCase stores a local case package. Source files are copied byte-for-byte
@@ -25,6 +26,13 @@ func WriteCase(dir string, pkg *Package, dossier string) error {
 	}
 	if strings.TrimSpace(dir) == "" {
 		return fmt.Errorf("案件目录为空")
+	}
+	// Every newly sealed case carries a static ruling book, so legacy manifests
+	// are upgraded on re-seal: a bench-v1/v2 manifest with a ruling book could
+	// otherwise be downgraded by dropping the manifest entry and the file.
+	switch pkg.Version {
+	case "", "bench-v1", "bench-v2":
+		pkg.Version = PackageVersion
 	}
 	for _, sub := range []string{"", rawDirName, evidenceDir, reportDir} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
@@ -58,9 +66,23 @@ func WriteCase(dir string, pkg *Package, dossier string) error {
 	if err := os.WriteFile(filepath.Join(dir, dossierPath), report, 0o644); err != nil {
 		return fmt.Errorf("写 evidence.md 失败: %w", err)
 	}
+	// The ruling book is rendered from the same Package that wrote
+	// decisions.json, so the HTML and the machine decisions cannot drift apart.
+	book, err := RenderRulingBook(pkg)
+	if err != nil {
+		return fmt.Errorf("渲染 rulings.html 失败: %w", err)
+	}
+	if len(book) == 0 {
+		return fmt.Errorf("写 rulings.html 失败: 裁定册为空")
+	}
+	rulingBook := []byte(book)
+	if err := os.WriteFile(filepath.Join(dir, rulingsPath), rulingBook, 0o644); err != nil {
+		return fmt.Errorf("写 rulings.html 失败: %w", err)
+	}
 	pkg.SHA256Manifest = map[string]string{
 		decisionsPath: digestBytes(decisions),
 		dossierPath:   digestBytes(report),
+		rulingsPath:   digestBytes(rulingBook),
 	}
 	manifest, err := MarshalManifest(pkg)
 	if err != nil {

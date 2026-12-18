@@ -65,7 +65,7 @@ func loadVerifiedCase(dir string) (*Package, error) {
 			seenFiles = append(seenFiles, info)
 		}
 	}
-	if err := verifyEvidenceManifest(root, pkg.SHA256Manifest); err != nil {
+	if err := verifyEvidenceManifest(root, pkg.Version, pkg.SHA256Manifest); err != nil {
 		return nil, err
 	}
 	pkg.IntegrityState = IntegrityStateVerified
@@ -193,7 +193,7 @@ func openCaseFile(root *os.Root, name string, index int, subject string) (*os.Fi
 	return file, nil
 }
 
-func verifyEvidenceManifest(root *os.Root, entries map[string]string) error {
+func verifyEvidenceManifest(root *os.Root, version string, entries map[string]string) error {
 	if len(entries) == 0 {
 		return caseIntegrityError(0, "证据 SHA-256 清单缺失")
 	}
@@ -202,24 +202,66 @@ func verifyEvidenceManifest(root *os.Root, entries map[string]string) error {
 		if !ok || strings.TrimSpace(expected) == "" {
 			return caseIntegrityError(0, "证据 SHA-256 清单缺失")
 		}
-		if len(expected) != sha256.Size*2 {
-			return caseIntegrityError(0, "证据 SHA-256 清单无效")
-		}
-		if _, err := hex.DecodeString(expected); err != nil {
-			return caseIntegrityError(0, "证据 SHA-256 清单无效")
-		}
-		file, err := openCaseFile(root, name, 0, "证据文件")
-		if err != nil {
+		if err := verifyEvidenceDigest(root, name, expected); err != nil {
 			return err
 		}
-		content, readErr := io.ReadAll(file)
-		closeErr := file.Close()
-		if readErr != nil || closeErr != nil {
+	}
+	// The static ruling book is strict, not opt-in. A manifest that names it
+	// must match the sealed file (missing, blank or changed all fail).
+	// From bench-v3 on the entry is mandatory: deleting both the manifest key
+	// and the file is a downgrade attempt, not a legacy case. Legacy
+	// bench-v1/v2 manifests written before the ruling queue stay readable when
+	// neither entry nor file exists, but they must not carry an unsealed
+	// ruling book on disk: that would let a generated report appear without
+	// being covered by the manifest.
+	expected, ok := entries[rulingsPath]
+	if !ok {
+		if _, err := root.Lstat(rulingsPath); err == nil {
+			return caseIntegrityError(0, "未封存的裁定册存在")
+		} else if !errors.Is(err, fs.ErrNotExist) {
 			return caseIntegrityError(0, "读取证据文件失败")
 		}
-		if !strings.EqualFold(digestBytes(content), expected) {
-			return caseIntegrityError(0, "证据文件 SHA-256 摘要不匹配")
+		if requiresSealedRulingBook(version) {
+			return caseIntegrityError(0, "证据 SHA-256 清单缺失")
 		}
+		return nil
+	}
+	if strings.TrimSpace(expected) == "" {
+		return caseIntegrityError(0, "证据 SHA-256 清单缺失")
+	}
+	return verifyEvidenceDigest(root, rulingsPath, expected)
+}
+
+// requiresSealedRulingBook reports whether a manifest version must seal the
+// static ruling book. Only the legacy bench-v1/v2 shapes may omit it; unknown
+// versions fail closed.
+func requiresSealedRulingBook(version string) bool {
+	switch version {
+	case "bench-v1", "bench-v2":
+		return false
+	default:
+		return true
+	}
+}
+
+func verifyEvidenceDigest(root *os.Root, name, expected string) error {
+	if len(expected) != sha256.Size*2 {
+		return caseIntegrityError(0, "证据 SHA-256 清单无效")
+	}
+	if _, err := hex.DecodeString(expected); err != nil {
+		return caseIntegrityError(0, "证据 SHA-256 清单无效")
+	}
+	file, err := openCaseFile(root, name, 0, "证据文件")
+	if err != nil {
+		return err
+	}
+	content, readErr := io.ReadAll(file)
+	closeErr := file.Close()
+	if readErr != nil || closeErr != nil {
+		return caseIntegrityError(0, "读取证据文件失败")
+	}
+	if !strings.EqualFold(digestBytes(content), expected) {
+		return caseIntegrityError(0, "证据文件 SHA-256 摘要不匹配")
 	}
 	return nil
 }

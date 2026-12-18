@@ -328,152 +328,149 @@ func sharesOf(f *model.Finding) []map[string]string {
 // ---------------------------------------------------------------- HTML
 
 const htmlHead = `<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8">
+<html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Litmus 渗透测试报告 · run __RUN_ID__</title>
+<title>KARA 渗透测试报告 · run __RUN_ID__</title>
 <style>
-/* 空境报告 · 纸本默认视觉语言（见同目录 BRAND-LANGUAGE.md）。
-   取色直接来自 logo-full.png 的分色统计：蓝 #1e05e6 / 绿 #3a6d0d / 红 #6c080d / 叠印 #8b6a09。
-   中间调全部由网点密度与 1px 线产生；报告字段与结构一个没动，只换皮；不出现外部图形资产。 */
+/* 空境 KARA 报告 · Apple Glass 语义令牌（见同目录 BRAND-LANGUAGE.md）。
+   深色默认、浅色覆写同一套结构令牌；面板半透明 + blur(20px) + 16px 圆角；
+   纯色底，无渐变、无发光、无外部图形资产。字段与结构与纸本版一致，只换表达层。 */
 :root{
---plate:#1e05e6;--fringe-g:#3a6d0d;--fringe-r:#6c080d;
-/* 纸面套色用原图采样值，multiply + .22 模拟纸上叠印 */
---bg:#f6f4ef;--surface-1:#fbfaf7;--surface-2:#fbfaf7;
---ink:#12141a;--ink-2:#4a4f58;--ink-3:#6b7079;
---line:rgba(18,20,26,.16);--line-strong:rgba(18,20,26,.32);
-/* 6px 点 + 2px 左沿；只给状态标记，不铺色块 */
---sev-red:#6c080d;--sev-green:#3a6d0d;
+--glass-bg:#0B0D12;--glass-panel:rgba(22,25,32,.68);--glass-panel-strong:rgba(28,32,41,.82);--glass-panel-solid:#171B24;
+--glass-line:rgba(242,244,248,.14);--glass-line-strong:rgba(242,244,248,.28);
+--glass-text:#F2F4F8;--glass-muted:#A8B0BE;--glass-faint:#7B8492;
+--glass-accent:#5AA9FF;--glass-accent-hover:#8BC4FF;--glass-inverse-text:#FFFFFF;
+--glass-ok:#3DD68C;--glass-warn:#F0B429;--glass-danger:#FF6B6B;
+--glass-inset:rgba(242,244,248,.06);
+--radius-panel:16px;--radius-control:10px;--radius-tag:8px;
 --font-body:-apple-system,"Helvetica Neue",system-ui,"PingFang SC",sans-serif;
 --font-mono:ui-monospace,"JetBrains Mono",SFMono-Regular,Menlo,monospace;
---row:34px;--row-head:28px;}
+--row:34px;--row-head:28px}
+:root[data-theme="light"]{
+--glass-bg:#F6F7F9;--glass-panel:rgba(255,255,255,.72);--glass-panel-strong:rgba(255,255,255,.90);--glass-panel-solid:#FFFFFF;
+--glass-line:rgba(17,24,39,.16);--glass-line-strong:rgba(17,24,39,.30);
+--glass-text:#111827;--glass-muted:#4B5563;--glass-faint:#5B6472;
+--glass-accent:#0B5CCC;--glass-accent-hover:#08479D;--glass-inverse-text:#FFFFFF;
+--glass-ok:#0F6B3F;--glass-warn:#8A5A00;--glass-danger:#B42318;
+--glass-inset:rgba(17,24,39,.04)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);
+body{margin:0;background:var(--glass-bg);color:var(--glass-text);
 font:14px/1.55 var(--font-body);font-variant-numeric:tabular-nums;
 -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-.wrap{max-width:1040px;margin:0 auto;padding:0 32px 72px}
+.wrap{max-width:1040px;margin:0 auto;padding:0 32px 56px}
 
-/* 页眉：1px 线收口，左产品名右运行号，mono 小字 */
-.masthead{display:flex;justify-content:space-between;align-items:baseline;gap:24px;
-padding:22px 0 11px;border-bottom:1px solid var(--line);
-font:10.5px/1 var(--font-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
-.masthead b{color:var(--ink-2);font-weight:500}
+/* 页眉：1px 线收口，左产品文本字标右运行号 + 主题切换，mono 小字 */
+.masthead{display:flex;justify-content:space-between;align-items:center;gap:24px;
+padding:18px 0 10px;border-bottom:1px solid var(--glass-line);
+font:10.5px/1 var(--font-mono);letter-spacing:.10em;text-transform:uppercase;color:var(--glass-muted)}
+.brand-name{font-weight:700;letter-spacing:.08em;color:var(--glass-text)}
+.theme-toggle{font:10.5px/1 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;
+color:var(--glass-muted);background:var(--glass-panel);border:1px solid var(--glass-line);
+border-radius:var(--radius-control);padding:7px 12px;cursor:pointer}
+.theme-toggle:hover{color:var(--glass-text);border-color:var(--glass-line-strong)}
 
-/* 封面：大空场。字标在上，刻线窄带压封面下缘、贴边出血 */
-.cover{display:flex;flex-direction:column;min-height:calc(100vh - 46px);padding:84px 0 0}
-.brand{display:flex;align-items:center;gap:22px;margin:0 0 46px}
-/* 字标 = KARA 本体 + 绿/红各 1px 错位副本（纸上套印），除此之外没有第二个图形 */
-.brand-word{position:relative;display:inline-block;font-size:48px;font-weight:700;
-line-height:.86;letter-spacing:.10em;text-transform:uppercase;color:var(--ink)}
-.brand-word::before,.brand-word::after{content:attr(data-word);position:absolute;inset:0;
-pointer-events:none;mix-blend-mode:multiply;opacity:.22}
-.brand-word::before{color:var(--fringe-g);translate:1.5px 1px}
-.brand-word::after{color:var(--fringe-r);translate:-1.5px -1px}
-/* 1px 横线：蓝版铺满，绿/红版各错位 1px，只在起手 96/56px 露头（边缘会断） */
-.brand-rule{position:relative;flex:1;height:1px;background:var(--plate);margin-top:4px}
-.brand-rule::before,.brand-rule::after{content:"";position:absolute;height:1px;mix-blend-mode:multiply;opacity:.22}
-.brand-rule::before{left:0;top:1px;width:96px;background:var(--fringe-g)}
-.brand-rule::after{left:0;top:-1px;width:56px;background:var(--fringe-r)}
-.kicker{font:10.5px/1 var(--font-mono);letter-spacing:.20em;text-transform:uppercase;
-color:var(--ink-3);margin:0 0 20px}
-h1{font-size:38px;font-weight:700;line-height:1.1;letter-spacing:-.01em;margin:0 0 16px;color:var(--ink)}
-.meta{color:var(--ink-2);font:12px/1.85 var(--font-mono);letter-spacing:.01em;max-width:760px}
-.meta code{color:var(--ink)}
-.spacer{flex:1;min-height:56px}
+/* 封面：紧凑抬头，不做整屏空场；字标在上，正文紧接标题 */
+.cover{padding:22px 0 4px}
+.brand{display:flex;align-items:baseline;gap:14px;margin:0 0 12px;flex-wrap:wrap}
+.cover .brand-name{font-size:24px;line-height:1;letter-spacing:.08em;text-transform:uppercase}
+.brand-sub{font:11px/1.4 var(--font-mono);letter-spacing:.10em;text-transform:uppercase;color:var(--glass-muted)}
+h1{font-size:28px;font-weight:700;line-height:1.2;letter-spacing:-.005em;margin:0 0 10px;color:var(--glass-text)}
+.meta{color:var(--glass-muted);font:12.5px/1.85 var(--font-mono);letter-spacing:.01em;max-width:820px;
+overflow-wrap:anywhere}
+.meta code{color:var(--glass-text)}
 
-/* 刻线窄带：黑墨 6–8% 网点 + 4px 节距的横向刻线，右侧随密度衰减淡出；高度 56px */
-.band{height:56px;width:100vw;margin:0 calc(50% - 50vw);overflow:hidden;
-border-top:1px solid rgba(18,20,26,.08);
-background-image:
-radial-gradient(circle at 1px 1px,rgba(18,20,26,.08) 1px,transparent 1.25px),
-radial-gradient(circle at 4px 4px,rgba(18,20,26,.06) 1px,transparent 1.25px),
-repeating-linear-gradient(to bottom,rgba(18,20,26,.07) 0 1px,transparent 1px 6px);
-background-size:6px 6px,12px 12px,100% 6px;
--webkit-mask-image:linear-gradient(90deg,#000 0%,#000 54%,rgba(0,0,0,.30) 84%,transparent 100%);
-mask-image:linear-gradient(90deg,#000 0%,#000 54%,rgba(0,0,0,.30) 84%,transparent 100%)}
-
-h2{font-size:15px;font-weight:700;letter-spacing:.02em;margin:52px 0 14px;padding-bottom:9px;
-border-bottom:1px solid var(--line-strong)}
-h3{font-size:13px;font-weight:700;margin:28px 0 10px;color:var(--ink-2);letter-spacing:.02em}
-h4{font-size:13.5px;font-weight:700;margin:0 0 10px;color:var(--ink)}
+h2{font-size:15px;font-weight:700;letter-spacing:.02em;margin:34px 0 12px;padding-bottom:8px;
+border-bottom:1px solid var(--glass-line-strong)}
+h3{font-size:13.5px;font-weight:700;margin:22px 0 8px;color:var(--glass-text);letter-spacing:.02em}
+h4{font-size:14px;font-weight:700;line-height:1.45;margin:0 0 8px;color:var(--glass-text)}
 
 /* 表格：表头 28px、行 34px；数字等宽右对齐；分隔只用 1px 线，不铺底色 */
 table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px;
 font-variant-numeric:tabular-nums}
 thead th{height:var(--row-head);padding:0 12px;font:10.5px/var(--row-head) var(--font-mono);
-font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);
-text-align:left;white-space:nowrap;border-bottom:1px solid var(--line-strong);vertical-align:middle}
-tbody td{height:var(--row);padding:0 12px;border-bottom:1px solid var(--line);
-vertical-align:middle;color:var(--ink)}
-tbody tr:last-child td{border-bottom:1px solid var(--line-strong)}
+font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--glass-muted);
+text-align:left;white-space:nowrap;border-bottom:1px solid var(--glass-line-strong);vertical-align:middle}
+tbody td{height:var(--row);padding:0 12px;border-bottom:1px solid var(--glass-line);
+vertical-align:middle;color:var(--glass-text);line-height:1.55}
+tbody tr:last-child td{border-bottom:1px solid var(--glass-line-strong)}
 th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
 td.num{font-family:var(--font-mono)}
 td code,th code{font-family:var(--font-mono);font-size:12px}
 
 /* 严重度 = 6px 点 + 2px 左沿，没有色块；info 用空心环表达「未验证」的断口 */
 .sev{display:inline-flex;align-items:center;gap:8px;font:11.5px/1 var(--font-mono);
-letter-spacing:.06em;color:var(--ink-2)}
+letter-spacing:.06em;color:var(--glass-muted)}
 .sev i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-.sev.s-critical,.sev.s-high,.sev.s-medium,.sev.s-low{color:var(--ink-2)}
-.sev.s-critical i,.sev.s-high i{background:var(--sev-red)}
-.sev.s-medium i{background:var(--sev-green)}
-.sev.s-low i{background:none;box-shadow:inset 0 0 0 1px var(--sev-green)}
-.sev.s-info{color:var(--ink-3)}
+.sev.s-critical,.sev.s-high,.sev.s-medium,.sev.s-low{color:var(--glass-muted)}
+.sev.s-critical i,.sev.s-high i{background:var(--glass-danger)}
+.sev.s-medium i{background:var(--glass-ok)}
+.sev.s-low i{background:none;box-shadow:inset 0 0 0 1px var(--glass-ok)}
+.sev.s-info{color:var(--glass-muted)}
 .sev.s-info i{background:none;box-shadow:inset 0 0 0 1px currentColor}
-tbody tr.s-critical td:first-child,tbody tr.s-high td:first-child{box-shadow:inset 2px 0 0 var(--sev-red)}
-tbody tr.s-medium td:first-child,tbody tr.s-low td:first-child{box-shadow:inset 2px 0 0 var(--sev-green)}
+tbody tr.s-critical td:first-child,tbody tr.s-high td:first-child{box-shadow:inset 2px 0 0 var(--glass-danger)}
+tbody tr.s-medium td:first-child,tbody tr.s-low td:first-child{box-shadow:inset 2px 0 0 var(--glass-ok)}
 
-.card{background:var(--surface-1);border:1px solid var(--line);border-radius:6px;
-padding:16px 20px;margin:12px 0}
+/* 玻璃面板：半透明 + 实时 blur(20px) + 16px 圆角 + 1px inset 高光 */
+.card{background:var(--glass-panel);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+border:1px solid var(--glass-line);border-radius:16px;
+padding:18px 22px;margin:14px 0;box-shadow:inset 0 1px 0 var(--glass-inset)}
 .card table{margin:0}
 .card table tbody tr:last-child td{border-bottom:0}
 /* 组标题用的小标：点 + 字，仍然不是色块 */
 .badge{display:inline-flex;align-items:center;gap:7px;font:11px/1 var(--font-mono);
-letter-spacing:.10em;text-transform:uppercase;color:var(--ink-2)}
+letter-spacing:.10em;text-transform:uppercase;color:var(--glass-muted)}
 .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-.badge.critical,.badge.high,.badge.medium,.badge.low{color:var(--ink-2)}
-.badge.critical::before,.badge.high::before{background:var(--sev-red)}
-.badge.medium::before{background:var(--sev-green)}
-.badge.low::before{background:none;box-shadow:inset 0 0 0 1px var(--sev-green)}
-.badge.info{color:var(--ink-3)}
+.badge.critical,.badge.high,.badge.medium,.badge.low{color:var(--glass-muted)}
+.badge.critical::before,.badge.high::before{background:var(--glass-danger)}
+.badge.medium::before{background:var(--glass-ok)}
+.badge.low::before{background:none;box-shadow:inset 0 0 0 1px var(--glass-ok)}
+.badge.info{color:var(--glass-muted)}
 .badge.info::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
 
-code{font-family:var(--font-mono);font-size:12.5px;color:var(--ink);background:none;padding:0}
-pre{background:var(--bg);border:1px solid var(--line);border-radius:2px;
-padding:12px 14px;overflow:auto;font:12px/1.62 var(--font-mono);
-white-space:pre-wrap;word-break:break-word;color:var(--ink-2);margin:8px 0 12px}
-.kv{color:var(--ink-2);font-size:12.5px;margin:3px 0}
-.kv b{color:var(--ink);font-weight:700}
-.muted{color:var(--ink-2)}
-.tag{font:10.5px/18px var(--font-mono);color:var(--ink-3);letter-spacing:.04em;
-border:1px solid var(--line);border-radius:2px;padding:0 6px;margin-left:10px;vertical-align:middle}
-footer{margin-top:64px;color:var(--ink-3);font-size:11.5px;line-height:1.8;
-border-top:1px solid var(--line);padding-top:16px;font-family:var(--font-mono)}
+code{font-family:var(--font-mono);font-size:12.5px;color:var(--glass-text);background:none;padding:0;
+overflow-wrap:anywhere}
+pre{background:var(--glass-panel-strong);border:1px solid var(--glass-line);border-radius:var(--radius-control);
+padding:12px 14px;overflow:auto;font:12.5px/1.68 var(--font-mono);
+white-space:pre-wrap;word-break:break-word;color:var(--glass-text);margin:6px 0 14px;
+overflow-wrap:anywhere}
+.kv{color:var(--glass-text);font-size:13px;line-height:1.65;margin:5px 0;overflow-wrap:anywhere}
+.kv b{color:var(--glass-text);font-weight:700}
+.muted{color:var(--glass-muted)}
+.tag{font:10.5px/18px var(--font-mono);color:var(--glass-muted);letter-spacing:.04em;
+border:1px solid var(--glass-line-strong);border-radius:var(--radius-tag);padding:0 6px;margin-left:10px;vertical-align:middle}
+footer{margin-top:40px;color:var(--glass-muted);font-size:12px;line-height:1.85;
+border-top:1px solid var(--glass-line);padding-top:14px;font-family:var(--font-mono)}
 
-/* 打印：更白的纸面、黑字。套色层（绿/红错位）与刻线窄带整关 */
-@page{margin:16mm}
+/* 打印：白纸黑字，关掉玻璃与切换按钮；紧凑封面不占首屏，正文紧接标题 */
+@page{margin:14mm}
 @media print{
-:root{--bg:#fff;--surface-1:#fff;--surface-2:#fff;
---ink:#12141a;--ink-2:#2f343d;--ink-3:#5b616b;
---line:rgba(18,20,26,.20);--line-strong:rgba(18,20,26,.50);
---plate:#12141a;--fringe-g:#12141a;--fringe-r:#12141a;
---sev-red:#12141a;--sev-green:#12141a}
-body{background:#fff;color:#12141a}
+:root{--glass-bg:#FFFFFF;--glass-panel:#FFFFFF;--glass-panel-strong:#FFFFFF;--glass-panel-solid:#FFFFFF;
+--glass-text:#111827;--glass-muted:#374151;--glass-faint:#4B5563;
+--glass-line:rgba(17,24,39,.24);--glass-line-strong:rgba(17,24,39,.55);
+--glass-danger:#111827;--glass-ok:#111827;--glass-warn:#111827}
+body{background:#fff;color:#111827;font-size:11pt;line-height:1.6}
 .wrap{max-width:none;padding:0}
-.masthead{border-bottom-color:rgba(18,20,26,.50);color:#5b616b}
-.masthead b{color:#12141a}
-.cover{min-height:0;padding-top:36px;break-after:page}
-.brand-word::before,.brand-word::after{display:none}
-.brand-rule{background:#12141a}
-.brand-rule::before,.brand-rule::after{display:none}
-.band{display:none}
-.card{background:#fff;border-color:rgba(18,20,26,.24);break-inside:avoid}
-pre{background:#fff;border-color:#cfd2d6;color:#12141a}
-.sev.s-critical,.sev.s-high,.sev.s-medium,.sev.s-low,.badge.critical,.badge.high,.badge.medium,.badge.low{color:#12141a}
-.sev.s-critical i,.sev.s-high i,.sev.s-medium i,.badge.critical::before,.badge.high::before,.badge.medium::before{background:#12141a}
-.sev.s-low i,.sev.s-info i,.badge.low::before,.badge.info::before{box-shadow:inset 0 0 0 1px #12141a}
-.sev.s-info,.badge.info{color:#12141a}
+.masthead{padding:0 0 8px;color:#374151}
+.cover{padding:10px 0 0;break-after:auto}
+.brand{margin:0 0 8px}
+.cover .brand-name{font-size:20pt}
+h1{font-size:18pt;line-height:1.25;margin-bottom:8px}
+h2{font-size:12.5pt;margin:20px 0 10px;break-after:avoid}
+h3,h4{break-after:avoid}
+.meta,.muted,.tag,footer{color:#374151}
+.card{background:#fff;border-color:rgba(17,24,39,.26);box-shadow:none;padding:12px 14px;margin:10px 0;
+-webkit-backdrop-filter:none;backdrop-filter:none;break-inside:auto}
+.kv{color:#111827;break-inside:avoid}
+.kv b{color:#111827}
+pre{background:#fff;border-color:rgba(17,24,39,.26);color:#111827;font-size:10pt;line-height:1.55;break-inside:avoid}
+.theme-toggle{display:none}
+thead{display:table-header-group}
+.sev.s-critical,.sev.s-high,.sev.s-medium,.sev.s-low,.badge.critical,.badge.high,.badge.medium,.badge.low{color:#111827}
+.sev.s-critical i,.sev.s-high i,.sev.s-medium i,.badge.critical::before,.badge.high::before,.badge.medium::before{background:#111827}
+.sev.s-low i,.sev.s-info i,.badge.low::before,.badge.info::before{box-shadow:inset 0 0 0 1px #111827}
+.sev.s-info,.badge.info{color:#111827}
 tbody tr.s-critical td:first-child,tbody tr.s-high td:first-child,
-tbody tr.s-medium td:first-child,tbody tr.s-low td:first-child{box-shadow:inset 2px 0 0 #12141a}
+tbody tr.s-medium td:first-child,tbody tr.s-low td:first-child{box-shadow:inset 2px 0 0 #111827}
 h2{break-after:avoid}
 tr{break-inside:avoid}
 }
@@ -482,7 +479,22 @@ tr{break-inside:avoid}
 const htmlTail = `<footer>
 本报告由 Litmus 自动生成。判定纪律：只写已复现事实，推演内容标注【推演】；
 未测项在「覆盖情况」中单列原因。报告中凭据一律打码，完整值见 evidence/ 原始文件。
-</footer></div></body></html>
+</footer></div>
+<script>
+(function(){
+  var key="kara-report-theme";
+  var root=document.documentElement;
+  try{var saved=localStorage.getItem(key);if(saved==="light"||saved==="dark"){root.setAttribute("data-theme",saved);}}catch(e){}
+  var btn=document.getElementById("theme-toggle");
+  if(!btn){return;}
+  btn.addEventListener("click",function(){
+    var next=root.getAttribute("data-theme")==="light"?"dark":"light";
+    root.setAttribute("data-theme",next);
+    try{localStorage.setItem(key,next);}catch(e){}
+  });
+})();
+</script>
+</body></html>
 `
 
 // esc 对齐 Python html.escape：& < > " ' → &amp; &lt; &gt; &quot; &#x27;
@@ -521,16 +533,16 @@ func RenderHTML(res *Result) string {
 	head := strings.ReplaceAll(htmlHead, "__RUN_ID__", fmt.Sprint(m.RunID))
 	out = append(out, head)
 	out = append(out, fmt.Sprintf(
-		`<div class="masthead"><span><b>空境 KARA</b> · litmus report</span><span>run %d · %s</span></div>`,
+		`<div class="masthead"><span><span class="brand-name">KARA</span> · 空境 litmus report</span>`+
+			`<span>run %d · %s</span><button type="button" class="theme-toggle" id="theme-toggle" aria-label="切换深浅主题">主题</button></div>`,
 		m.RunID, esc(m.Time)))
 	out = append(out, `<header class="cover">`)
-	out = append(out, `<div class="brand"><span class="brand-word" data-word="KARA">KARA</span><div class="brand-rule"></div></div>`)
-	out = append(out, `<div class="kicker">空境 · engine-go · litmus</div>`)
+	out = append(out, `<div class="brand"><span class="brand-name">KARA</span><span class="brand-sub">空境 · local evidence report</span></div>`)
 	out = append(out, "<h1>Litmus 内网渗透测试报告</h1>")
 	out = append(out, fmt.Sprintf(
 		`<div class="meta">运行编号 <code>%d</code> · 生成时间 %s · 强度 <code>%s</code>（端口 %s / 并发 %s） · 耗时 %ss</div>`,
 		m.RunID, esc(m.Time), esc(s(m.Intensity)), esc(s(m.Ports)), esc(s(m.Threads)), pyFloat(m.Elapsed)))
-	out = append(out, `<div class="spacer"></div><div class="band"></div></header>`)
+	out = append(out, `</header>`)
 
 	out = append(out, "<h2>一、结论摘要</h2>")
 	out = append(out, `<div class="card"><table><thead><tr><th>等级</th><th class="num">数量</th></tr></thead><tbody>`)
