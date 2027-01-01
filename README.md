@@ -82,6 +82,43 @@ kara bench --case ./kara-case --section dossier --format json
 完整性回归覆盖原始文件与证据文件篡改、缺失及清单异常；离网回归覆盖动态目标 / 回环放行，
 以及硬编码外联、下载器拦截。`tests/fixtures/check_offline/` 中的反例只供静态检查，不执行。
 
+## 案件工作流（v1.18.0）
+
+单轮扫描之外，可用 `scan --workflow campaign` 跑案件级链路：
+
+```text
+intake → recon → validate → graph → lab-post → report
+```
+
+```bash
+kara scan -t 10.0.0.5 --workflow campaign --profile default --campaign-budget-seconds 300
+kara scan -t 10.0.0.5 --workflow campaign --profile local-lab --lab-plan lab-plan.json
+kara scan -t 127.0.0.1:18088 --workflow campaign --profile redteam-lab \
+  --redteam-plan tests/fixtures/redteam_lab/plan.json --campaign-budget-seconds 300
+# 实时 ASCII 进度动画：auto=TTY 时自动；ascii 强制；plain 逐条；off 关闭
+kara scan -t 127.0.0.1:18088 --workflow campaign --profile redteam-lab \
+  --redteam-plan tests/fixtures/redteam_lab/plan.json --progress ascii
+# 策略层：从案件目录离线重算下一步行动队列（--json / --write）
+kara strategy "$HOME/.hermes/cache/scratch/<campaign-dir>" --max-actions 10
+kara strategy-plan "$HOME/.hermes/cache/scratch/<campaign-dir>" --out /tmp/plan-draft.json
+kara strategy-check "$HOME/.hermes/cache/scratch/<campaign-dir>" \
+  --redteam-plan tests/fixtures/dvwa_lab/plan-upload.json
+kara redteam-seal /tmp/plan-filled.json --out /tmp/plan-sealed.json
+# 策略自动规划执行（先 dry-run，再 --execute 真跑；支持 --resume 续轮）
+kara autopilot "$HOME/.hermes/cache/scratch/<campaign-dir>" \
+  --lab-profile tests/fixtures/redteam_lab/lab-profile.json --max-rounds 3 --execute
+# 按目标注入登录态（host/后缀/首标签 -> Cookie；不落日志）
+kara scan -t yx.qianhaipower.com hr.qianhaipower.com --workflow campaign \
+  --cookie-map ~/pentest/qianhai-1214/qianhai-all-v2.5/cookies.json
+```
+
+- `default`：只读侦察、验证与报告，`lab-post` 明确记 `skipped`；
+- `local-lab`：必须提供 `kara.lab-plan/v1` 已签计划，仅允许 `synthetic_lab` 的 loopback 合成靶场；
+- `redteam-lab`：必须提供 `kara.redteam-plan/v1` 已签计划，仅允许 `synthetic_lab` 隔离靶场。执行真实 C2 会话、sudo 提权、内网 token 横向、cron 重启持久化、后渗透采集；`rollback=true` 时逐个靶机文件删除并 `test ! -e` 验证。支持 query / form / header 注入、`http-file-upload` 上传 webshell、Go 静态 agent（`agent_kind=go`）与 Go agent `http-post` 横向；结果、会话和脱敏 plan 落在案件 `evidence/redteam-results.json` / `evidence/redteam-plan.json`。
+- 案件目录固定包含 `scope.json`、`state.json`、`events.jsonl`、`evidence/manifest.json`、`findings.json`、`attack-paths.json`、`report.md`；报告计数从产物重新计算。凭证/token 不进报告，只保留文件名与证据路径。
+
+本地靶场 fixtures：`tests/fixtures/redteam_lab/`（Python 双节点：入口 ping 命令注入、`sudo find` 提权、内网 token 横向、cron 持久化）；`tests/fixtures/redteam_lab_go/`（无 Python Go 双节点：header 注入、`sudo env`、Go agent `http-post`）；`tests/fixtures/vulhub_shellshock/`（Vulhub Bash 4.3.0 Shellshock CGI）；`tests/fixtures/dvwa_lab/`（官方 DVWA low 命令注入 + 文件上传 webshell）。所有靶场仅用于本地隔离验收。
+
 ## 模式（全部断网可用）
 
 | 模式 | 干什么 |
@@ -154,7 +191,7 @@ kara bench --case ./kara-case --section dossier --format json
 
 ```bash
 cd engine-go
-go build -ldflags "-X github.com/Kur1sulab/kara/engine-go/cli.Version=v1.2.0" -o ../engine/sweep ./cmd/sweep
+go build -ldflags "-X github.com/Kur1sulab/kara/engine-go/cli.Version=v1.17.0" -o ../engine/sweep ./cmd/sweep
 GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o ../build/sweep-win64.exe ./cmd/sweep   # 绿色版
 ```
 

@@ -703,6 +703,11 @@ func MakeOutdir(target string) (string, error) {
 // 授权测试允许内网目标，故显式 allowPrivate=true 放行私网（c2 轮 all 命令使用）。
 // fix1 P1：Follow 模式逐跳复验重定向落点（与入口同策略），与 RunFingerprint 一致。
 func PickBase(host string) string {
+	// 2026-12-22 修：目标首页返回 5xx 时（如 172.30.250.207 首页 500、/mapp.jsp 200）
+	// 老逻辑把它当「不是这个 scheme」→ 两个都不中 → 兜底 https://host；
+	// 但是 http 明明通，443 是拒连，结果 all 后续所有探测都打 https 并各等到超时（mh 被 600s 掐死）。
+	// 现在：任何 HTTP 响应（含 5xx）都算这个 scheme 活着——2xx-4xx 直接选它，5xx 先记着兜底。
+	fallback := ""
 	for _, scheme := range []string{"https", "http"} {
 		url := scheme + "://" + host
 		checked, err := netutil.CheckHTTPURL(url, true)
@@ -711,9 +716,17 @@ func PickBase(host string) string {
 		}
 		r := netutil.Fetch(checked, netutil.FetchOpt{Timeout: 10 * time.Second, Follow: true,
 			HopCheck: netutil.HopPolicy(checked)})
-		if r.OK && r.Status > 0 && r.Status < 500 {
-			return checked
+		if r.OK && r.Status > 0 {
+			if r.Status < 500 {
+				return checked
+			}
+			if fallback == "" {
+				fallback = checked
+			}
 		}
+	}
+	if fallback != "" {
+		return fallback
 	}
 	return "https://" + host
 }

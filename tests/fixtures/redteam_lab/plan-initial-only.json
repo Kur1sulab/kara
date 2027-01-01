@@ -1,0 +1,46 @@
+{
+  "schema": "kara.redteam-plan/v1",
+  "data_nature": "synthetic_lab",
+  "source": "kara-redteam-lab",
+  "plan_id": "lab-redteam-initial-only-20261225",
+  "targets": [
+    "http://127.0.0.1:18088"
+  ],
+  "c2": {
+    "bind_host": "0.0.0.0",
+    "callback_host": "host.docker.internal",
+    "port": 0
+  },
+  "initial_access": {
+    "kind": "http-command-injection",
+    "session_id": "app",
+    "session_role": "user",
+    "url": "http://127.0.0.1:18088/ping",
+    "method": "GET",
+    "param": "host",
+    "inject": "127.0.0.1; {command}"
+  },
+  "privilege_escalation": {
+    "kind": "none"
+  },
+  "lateral_movement": {
+    "kind": "none"
+  },
+  "persistence": {
+    "kind": "none"
+  },
+  "collection": [
+    {
+      "name": "app_id",
+      "session": "app",
+      "command": "id"
+    },
+    {
+      "name": "app_host",
+      "session": "app",
+      "command": "hostname"
+    }
+  ],
+  "rollback": true,
+  "plan_sha256": "17ed1bcbd8aab57576adff780458bbefb90add5bf3abfac328661e1815d73a73"
+}

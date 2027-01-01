@@ -1,0 +1,8 @@
+{
+  "schema": "kara.scan-artifact/v1",
+  "data_nature": "synthetic_lab",
+  "target": "127.0.0.1:18099",
+  "mode": "baseline",
+  "findings": [],
+  "observed_at": "2026-12-22T00:00:00Z"
+}

@@ -1,0 +1,24 @@
+{
+  "schema": "kara.lab-receipt/v1",
+  "data_nature": "real_target",
+  "source": "lab_adapter",
+  "bundle_sha256": "76092338cd151d6d14158c4faad7d2ebb89221ef7dd50e804feeb6e670446e1b",
+  "observed_at": "2026-12-22T00:00:00Z",
+  "host_alias": "real-host-alias",
+  "session_alias": "real-session-alias",
+  "executed": false,
+  "steps": [
+    {
+      "command": "whoami",
+      "description": "captured from a real target; must never be accepted as a lab receipt",
+      "output": "www-data"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev-real-01",
+      "kind": "session",
+      "summary": "real target session capture that the default/local-lab boundary must reject"
+    }
+  ]
+}

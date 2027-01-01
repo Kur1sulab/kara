@@ -1,0 +1,34 @@
+{
+  "schema": "kara.lab-receipt/v1",
+  "data_nature": "synthetic_lab",
+  "source": "lab_adapter",
+  "bundle_sha256": "4b5e2038a224c3d09379ab8b6b1517e414244e9f7d63f403a4367c919c43fccb",
+  "observed_at": "2026-12-22T00:00:00Z",
+  "host_alias": "lab-host-01",
+  "session_alias": "lab-session-01",
+  "executed": false,
+  "steps": [
+    {
+      "command": "whoami",
+      "description": "read-only lab identity check; descriptive text only, never executed by Kara",
+      "output": "labuser"
+    },
+    {
+      "command": "id",
+      "description": "read-only lab permission snapshot; descriptive text only, never executed by Kara",
+      "output": "uid=1000(labuser) gid=1000(labuser)"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev-session-01",
+      "kind": "session",
+      "summary": "synthetic lab console session lab-session-01 opened on lab-host-01"
+    },
+    {
+      "id": "ev-perm-01",
+      "kind": "permission",
+      "summary": "synthetic lab unprivileged uid=1000(labuser); no persistence or lateral movement"
+    }
+  ]
+}

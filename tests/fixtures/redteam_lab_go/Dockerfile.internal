@@ -1,0 +1,12 @@
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      cron procps \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /app /srv \
+    && echo 'KARA-LAB{GO_INTERNAL_ROOT_PROOF_9e2b}' > /srv/flag \
+    && chmod 0600 /srv/flag
+COPY bin/internal-server /app/internal-server
+COPY entrypoint-internal.sh /entrypoint.sh
+RUN chmod 0755 /app/internal-server /entrypoint.sh
+EXPOSE 9000
+ENTRYPOINT ["/entrypoint.sh"]

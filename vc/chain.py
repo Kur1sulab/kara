@@ -308,3 +308,131 @@ def logic(pr: Callable[[Dict[str, Any]], Dict[str, Any]], url: str, method: str 
         res["verdict"] = "validated"
         res["reason"] = "所有异常取值都被拒了"
     return res
+
+
+# ───────────────────────── 4. 只读攻击路径图（campaign graph 阶段） ─────────────────────────
+
+
+def evidence_id(sha256_hex: str) -> str:
+    """manifest 里的 sha256 → 稳定的 evidence_id（只读、不落盘）。"""
+    digest = str(sha256_hex or "").strip().lower()
+    if len(digest) < 16 or any(c not in "0123456789abcdef" for c in digest[:16]):
+        return ""
+    return "ev-" + digest[:16]
+
+
+def build_attack_paths(findings: List[Dict[str, Any]], runs: List[Dict[str, Any]],
+                       *, limit: int = 500) -> Dict[str, Any]:
+    """把 campaign 的 findings/runs 序列化成 confirmed/inferred/dead-end 三份。
+
+    只读：不查网络、不读文件、不猜结论。铁律：
+      * confirmed_paths 的每一条边必须有非空 evidence_id，feasibility 必须 1.0；
+        已验证但缺证据的只能进 inferred_paths（reason=missing_evidence_id）。
+      * refuted 的 finding、blocked/error/interrupted 的 run 进 dead_ends。
+      * uncertain 的 finding 进 inferred_paths。
+    """
+    confirmed: List[Dict[str, Any]] = []
+    inferred: List[Dict[str, Any]] = []
+    dead: List[Dict[str, Any]] = []
+
+    def tags(f: Dict[str, Any]) -> List[str]:
+        out = []
+        for eid in f.get("evidence_ids") or []:
+            if isinstance(eid, str) and eid.strip():
+                out.append(eid.strip())
+        return out
+
+    for f in findings or []:
+        if not isinstance(f, dict):
+            continue
+        fid = str(f.get("finding_id") or "")
+        state = str(f.get("state") or "uncertain")
+        ids = tags(f)
+        base = {
+            "kind": "finding",
+            "finding_id": fid,
+            "title": f.get("title") or "",
+            "asset": f.get("asset") or "",
+            "target": f.get("target") or "",
+            "state": state,
+            "reason": str(f.get("reason") or ""),
+        }
+        if state == "verified" and ids:
+            confirmed.append({
+                "path_id": f"cp-{len(confirmed) + 1:04d}",
+                **base,
+                "edges": [{
+                    "from": f"target:{base['target'] or base['asset']}",
+                    "to": f"finding:{fid}",
+                    "feasibility": 1.0,
+                    "evidence_id": ids[0],
+                    "evidence_ids": ids,
+                }],
+            })
+        elif state == "verified":
+            inferred.append({
+                "path_id": f"ip-{len(inferred) + 1:04d}",
+                **base,
+                "reason": "missing_evidence_id",
+                "edges": [{
+                    "from": f"target:{base['target'] or base['asset']}",
+                    "to": f"finding:{fid}",
+                    "feasibility": 0.5,
+                    "evidence_id": "",
+                    "evidence_ids": [],
+                }],
+            })
+        elif state == "uncertain":
+            inferred.append({
+                "path_id": f"ip-{len(inferred) + 1:04d}",
+                **base,
+                "reason": base["reason"] or "uncertain",
+                "edges": [{
+                    "from": f"target:{base['target'] or base['asset']}",
+                    "to": f"finding:{fid}",
+                    "feasibility": 0.5,
+                    "evidence_id": "",
+                    "evidence_ids": [],
+                }],
+            })
+        else:   # refuted / blocked / error / interrupted 等
+            dead.append({
+                "path_id": f"de-{len(dead) + 1:04d}",
+                **base,
+            })
+
+    for r in runs or []:
+        if not isinstance(r, dict):
+            continue
+        state = str(r.get("state") or "")
+        if state in ("blocked", "error", "interrupted", "refuted"):
+            dead.append({
+                "path_id": f"de-{len(dead) + 1:04d}",
+                "kind": "run",
+                "run_id": r.get("run_id") or "",
+                "target": r.get("target") or "",
+                "state": state,
+                "reason": str(r.get("reason") or ""),
+            })
+
+    truncated = False
+    total = len(confirmed) + len(inferred) + len(dead)
+    if total > limit:
+        truncated = True
+        overflow = total - limit
+        for bucket in (dead, inferred, confirmed):
+            if overflow <= 0:
+                break
+            drop = min(len(bucket), overflow)
+            if drop:
+                del bucket[-drop:]
+                overflow -= drop
+
+    return {
+        "schema": "kara.attack-paths/v1",
+        "confirmed_paths": confirmed,
+        "inferred_paths": inferred,
+        "dead_ends": dead,
+        "truncated": truncated,
+        "limit": limit,
+    }

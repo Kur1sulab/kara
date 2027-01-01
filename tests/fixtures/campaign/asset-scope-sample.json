@@ -1,0 +1,42 @@
+{
+  "schema": "kara.asset-scope/v1",
+  "data_nature": "observed_target",
+  "generated_at": "2026-12-22T00:00:00Z",
+  "assets": [
+    {
+      "asset_key": "127.0.0.1:18099",
+      "host": "127.0.0.1",
+      "port": 18099,
+      "protocol": "http",
+      "fingerprint": [{"name": "mock-target", "type": "header"}],
+      "evidence_ids": ["ev-mock-1"],
+      "evidence_state": "observed"
+    },
+    {
+      "url": "http://127.0.0.1:18098/app",
+      "host": "127.0.0.1",
+      "port": 18098,
+      "protocol": "http",
+      "evidence_ids": ["ev-mock-2"],
+      "evidence_state": "observed"
+    },
+    {
+      "host": "10.0.0.7",
+      "port": 8080,
+      "protocol": "https",
+      "evidence_ids": ["ev-mock-3"],
+      "evidence_state": "observed"
+    },
+    {
+      "asset_key": "127.0.0.1:18099",
+      "host": "127.0.0.1",
+      "port": 18099,
+      "evidence_ids": ["ev-mock-1"],
+      "evidence_state": "observed"
+    },
+    {
+      "host": "",
+      "evidence_ids": []
+    }
+  ]
+}
