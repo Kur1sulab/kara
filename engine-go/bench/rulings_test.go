@@ -617,9 +617,10 @@ func TestRulingBookStateIsEmptyRuledOrConflict(t *testing.T) {
 		return string(data)
 	}
 
+	quietRaw := []byte("x")
 	quiet := &Package{
 		Version: "bench-v2", GeneratedAt: "2026-12-17T10:00:00+08:00",
-		Inputs: []InputFile{{File: "quiet.txt", StoredName: "quiet.txt", Parsed: true, SHA: strings.Repeat("a", 64), Bytes: 1, Lines: 1, Content: []byte("x")}},
+		Inputs: []InputFile{{File: "quiet.txt", StoredName: "quiet.txt", Parsed: true, SHA: fmt.Sprintf("%x", sha256.Sum256(quietRaw)), Bytes: len(quietRaw), Lines: 1, Content: quietRaw}},
 	}
 	empty := write(t, quiet)
 	if !strings.Contains(empty, `data-state="empty"`) {

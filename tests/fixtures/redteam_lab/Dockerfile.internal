@@ -1,0 +1,12 @@
+FROM python:3.12-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      cron procps \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /app /srv \
+    && echo 'KARA-LAB{INTERNAL_ROOT_PROOF_3a7c9e}' > /srv/flag \
+    && chmod 0600 /srv/flag
+COPY internal_server.py /app/internal_server.py
+COPY entrypoint-internal.sh /entrypoint.sh
+RUN chmod 0755 /entrypoint.sh
+EXPOSE 9000
+ENTRYPOINT ["/entrypoint.sh"]

@@ -76,6 +76,8 @@ func runAllIP(target, out string) int {
 	_ = step("baseline", false, func() error {
 		return runBaselineStep(base, target, out)
 	})
+	// 2026-12-22：IP 目标以前漏了离线 CVE 匹配（域名分支有、IP 分支没有）→ 补上
+	_ = step("cve", false, func() error { return runCVEStep(base, out) })
 
 	return finishAll(out, target)
 }

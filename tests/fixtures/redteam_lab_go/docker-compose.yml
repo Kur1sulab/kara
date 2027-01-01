@@ -1,0 +1,39 @@
+name: kara-redteam-go-lab
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    container_name: kara-go-lab-app
+    hostname: kara-app
+    init: true
+    ports:
+      - "127.0.0.1:18090:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "${KARA_AGENT_BIN:-./bin/kara-agent-linux-arm64}:/opt/kara-agent:ro"
+    networks:
+      kara-go-net:
+        aliases:
+          - kara-go-app
+  internal:
+    build:
+      context: .
+      dockerfile: Dockerfile.internal
+    container_name: kara-go-lab-internal
+    hostname: kara-internal
+    init: true
+    environment:
+      INTERNAL_TOKEN: kara-go-internal-token-7b2f4d9e1a3c
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "${KARA_AGENT_BIN:-./bin/kara-agent-linux-arm64}:/opt/kara-agent:ro"
+    networks:
+      kara-go-net:
+        aliases:
+          - kara-internal
+networks:
+  kara-go-net:
+    name: kara-go-net

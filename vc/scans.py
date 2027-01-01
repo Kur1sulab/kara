@@ -24,7 +24,88 @@ import subprocess
 import threading
 import time
 
+from urllib.parse import urlparse
+
 from . import waf as wafmod
+
+COOKIE_MAX_BYTES = 16384
+
+
+def _target_host(target: str) -> str:
+    raw = str(target or "").strip()
+    if "://" in raw:
+        host = urlparse(raw).hostname or ""
+    else:
+        raw = raw.split("/", 1)[0]
+        host = raw.rsplit(":", 1)[0] if raw.count(":") == 1 else raw.strip("[]")
+    return host.strip().lower().rstrip(".")
+
+
+def load_cookie_map(path: str) -> dict:
+    """读取 --cookie-map JSON：{"host": "Cookie 字符串", "yx": "..."}。
+
+    键支持完整主机名、域名后缀（含点）或 host 首标签（如 yx 匹配
+    yx.qianhaipower.com）；值只允许单行 Cookie 字符串，超长/含 CRLF 拒绝。
+    """
+    if not path:
+        return {}
+    p = os.path.abspath(os.path.expanduser(path))
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ScanError(f"cookie-map 读取失败：{exc}") from exc
+    if not isinstance(data, dict):
+        raise ScanError("cookie-map 必须是 JSON 对象（host -> cookie 字符串）")
+    out = {}
+    for raw_key, raw_val in data.items():
+        key = str(raw_key).strip().lower().rstrip(".")
+        if not key:
+            raise ScanError("cookie-map 存在空键")
+        if not isinstance(raw_val, str) or not raw_val.strip():
+            raise ScanError(f"cookie-map[{raw_key}] 必须是非空 Cookie 字符串")
+        cookie = raw_val.strip()
+        if "\r" in cookie or "\n" in cookie:
+            raise ScanError(f"cookie-map[{raw_key}] 禁止包含换行")
+        if len(cookie.encode("utf-8")) > COOKIE_MAX_BYTES:
+            raise ScanError(f"cookie-map[{raw_key}] 超过 {COOKIE_MAX_BYTES} 字节上限")
+        out[key] = cookie
+    return out
+
+
+def cookie_coverage(targets, path: str):
+    """返回可写入案件事件的登录态覆盖摘要（不含 Cookie 值）。"""
+    if not path:
+        return None
+    cm = load_cookie_map(path)
+    covered, missing = [], []
+    for target in targets:
+        (covered if select_cookie(str(target), cm) else missing).append(str(target))
+    status = "full" if covered and not missing else ("partial" if covered else "none")
+    return {
+        "source": os.path.basename(os.path.abspath(os.path.expanduser(path))),
+        "cookie_keys": sorted(cm.keys()),
+        "targets_total": len(list(targets)),
+        "covered_targets": covered,
+        "missing_targets": missing,
+        "status": status,
+        "expires_at": None,
+    }
+
+
+def select_cookie(target: str, cookie_map: dict) -> str:
+    """按目标主机选择 cookie；完整主机/后缀优先于首标签通配。"""
+    if not cookie_map:
+        return ""
+    host = _target_host(target)
+    if not host:
+        return ""
+    for key in sorted(cookie_map, key=lambda k: (-len(k), k)):
+        if "." in key:
+            if host == key or host.endswith("." + key):
+                return cookie_map[key]
+    first = host.split(".", 1)[0]
+    return cookie_map.get(first, "")
 
 # ---------------------------------------------------------------- 模式表
 
@@ -233,12 +314,14 @@ class ScanManager:
 
     def __init__(self, db_path: str, inbox_root: str, engine: str = "",
                  mode_args: Optional[list] = None, timeout: int = DEFAULT_TIMEOUT, max_parallel: int = DEFAULT_PARALLEL,
-                 ingest_cb=None):
+                 ingest_cb=None, cookie_map: Optional[dict] = None):
         self.db_path = db_path
         self.inbox_root = os.path.abspath(os.path.expanduser(inbox_root))
         self.engine = find_engine(engine)
         # 深层模式（strike）要往引擎追加参数（--ports/--intensity…）；普通模式为空
         self.mode_args = [str(a) for a in (mode_args or [])]
+        self.cookie_map = {str(k).strip().lower().rstrip("."): str(v).strip()
+                           for k, v in (cookie_map or {}).items() if str(k).strip() and str(v).strip()}
         self.timeout = max(30, int(timeout))
         self.max_parallel = max(1, min(MAX_PARALLEL, int(max_parallel)))
         self.ingest_cb = ingest_cb
@@ -532,6 +615,12 @@ class ScanManager:
         self._exec("UPDATE scan_runs SET status='running', started=? WHERE id=?",
                    (time.time(), run_id))
         self._log(job_id, target, f"$ {' '.join(argv[3:])}   (cwd={job_dir})")
+        cookie = select_cookie(target, self.cookie_map)
+        if cookie:
+            self._log(job_id, target,
+                      f"[auth] 已匹配目标登录态 Cookie（{len(cookie)} bytes，值不落日志）")
+        elif self.cookie_map:
+            self._log(job_id, target, "[auth] cookie-map 未匹配该目标，按匿名请求执行")
 
         stop_evt = threading.Event()
         done_evt = threading.Event()
@@ -545,10 +634,13 @@ class ScanManager:
         watchdog = None
         try:
             with open(log_path, "w", encoding="utf-8") as logf:
+                run_env = os.environ.copy()
+                if cookie:
+                    run_env["KARA_COOKIE"] = cookie
                 proc = subprocess.Popen(
                     argv, cwd=job_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, encoding="utf-8", errors="replace",
-                    bufsize=1, start_new_session=True)
+                    bufsize=1, start_new_session=True, env=run_env)
                 with self._lock:
                     self._live[run_id]["proc"] = proc
                 # 超时必须由独立看门狗执行，不能挂在读输出上：早先 deadline 检查写在

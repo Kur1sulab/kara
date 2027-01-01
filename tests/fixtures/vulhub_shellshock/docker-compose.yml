@@ -1,0 +1,12 @@
+name: kara-vulhub-shellshock
+services:
+  shellshock:
+    build: .
+    container_name: kara-vulhub-shellshock
+    hostname: kara-shellshock
+    ports:
+      - "127.0.0.1:18089:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "${KARA_AGENT_BIN:-../redteam_lab_go/bin/kara-agent-linux-arm64}:/opt/kara-agent:ro"

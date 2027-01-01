@@ -34,12 +34,16 @@ import urllib.parse
 from typing import Any, Dict, List, Optional
 
 from . import __version__
+from . import autopilot as autopilotmod
 from . import cli_extra
 from . import paths as kpaths
 from . import pipeline as pipemod
 from . import probe as probe_mod
 from . import report as kreport
+from . import redteam as redteammod
 from . import scans as sc
+from . import strategy as strategymod
+from . import strategy_plan as strategyplanmod
 from . import verify as vfy
 from . import waf as wafmod
 from .ingest import Ingestor
@@ -53,6 +57,15 @@ SEV_ORDER = ("critical", "high", "medium", "low", "info")
 # （WCAG 1.4.1：颜色不得单独承载信息）。语义沿用严重度色板，不引新色相：
 # ●红=漏洞还活着　○绿=确认已消失　—黄=待复验　?青=没结论　∅暗灰=不可复验。
 LIVE_COLOR = {"ALIVE": "31", "DEAD": "32", "UNVERIFIED": "33", "UNKNOWN": "36", "NA": "90"}
+
+# CLI 启动屏（裸 kara）的纯 ASCII 标志：不依赖字体、UTF-8 或 Unicode 块字符。
+KARA_LOGO = (
+    " _  __    _    ____    _    ",
+    "| |/ /   / \\  |  _ \\  / \\   ",
+    "| ' /   / _ \\ | |_) |/ _ \\  ",
+    "| . \\  / ___ \\|  _ </ ___ \\ ",
+    "|_|\\_\\/_/   \\_\\_| \\_\\/_/ \\_\\",
+)
 
 
 # ---------------------------------------------------------------- 输出小工具
@@ -195,6 +208,7 @@ class Ctx:
 
     def manager(self, mode_args: Optional[list] = None) -> sc.ScanManager:
         # ingest_cb=None：入账由本进程在确定时机跑一次，避免同一批产物入两遍
+        cookie_map = sc.load_cookie_map(getattr(self.args, "cookie_map", "") or "")
         return sc.ScanManager(
             db_path=self.db,
             inbox_root=self.inboxes[0],
@@ -203,6 +217,7 @@ class Ctx:
             max_parallel=getattr(self.args, "parallel", 2),
             mode_args=mode_args,
             ingest_cb=None,
+            cookie_map=cookie_map,
         )
 
 
@@ -353,6 +368,9 @@ def cmd_status(ctx: Ctx, args: argparse.Namespace) -> int:
     mgr = ctx.manager()
     meta = mgr.meta().get("engine") or {}
     s = ctx.store.summary()
+    for line in KARA_LOGO:
+        print(_c(line.rstrip(), "1;36"))
+    print()
     print(f"{_c('空境 · Kara', '1')} v{__version__}　本地漏扫（单一 CLI）")
     print(f"  引擎　{meta.get('path') or '(未找到)'}"
           + (f"　{meta.get('version') or ''}" if meta.get("ok") else ""))
@@ -384,8 +402,25 @@ REPORT_MODES = ("strike", "brute")
 
 
 def cmd_scan(ctx: Ctx, args: argparse.Namespace) -> int:
+    if getattr(args, "workflow", "") == "campaign":
+        # 只有显式 --workflow campaign 才加载 runner；旧 scan 路径不 import 它
+        from . import campaign_runner
+        return campaign_runner.run_campaign(ctx, args)
+    if (getattr(args, "scope", "") or getattr(args, "resume", "")
+            or getattr(args, "profile", "") or getattr(args, "lab_plan", "")
+            or getattr(args, "redteam_plan", "")
+            or getattr(args, "observed_bundle", "")
+            or getattr(args, "campaign_budget_seconds", None) is not None):
+        print(_c("[!] --scope / --resume / --profile / --lab-plan / --redteam-plan / "
+                 "--observed-bundle / --campaign-budget-seconds "
+                 "需要 --workflow campaign", "31"), file=sys.stderr)
+        return 2
     mode = args.mode
-    mgr = ctx.manager(mode_args=_mode_args(args, mode) if mode in REPORT_MODES else None)
+    try:
+        mgr = ctx.manager(mode_args=_mode_args(args, mode) if mode in REPORT_MODES else None)
+    except sc.ScanError as exc:
+        print(_c(f"[!] {exc}", "31"), file=sys.stderr)
+        return 2
     if not mgr.engine:
         print(_c(sc.ENGINE_HINT, "31"), file=sys.stderr)
         return 2
@@ -909,6 +944,154 @@ def _verify_deep(ctx: Ctx, rows: List[Dict[str, Any]], args: argparse.Namespace)
 
 # ---------------------------------------------------------------- 入口
 
+def cmd_strategy(ctx: Ctx, args: argparse.Namespace) -> int:
+    """策略层：离线读取案件目录，重算并展示下一步行动队列。"""
+    import json as _json
+    root = os.path.abspath(os.path.expanduser(args.campaign_dir))
+    if not os.path.isdir(root):
+        print(_c(f"[!] 案件目录不存在：{root}", "31"), file=sys.stderr)
+        return 2
+    doc = strategymod.build_from_campaign_dir(root, max_actions=args.max_actions)
+    if args.write:
+        from . import campaign as campmod
+        target = os.path.join(root, "strategy.json")
+        if os.path.islink(target):
+            print(_c("[!] strategy.json 是符号链接，拒绝写入", "31"), file=sys.stderr)
+            return 2
+        campmod._atomic_write(target, campmod._dumps(doc))
+    if args.json:
+        print(_json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+    summ = doc.get("summary") or {}
+    print(f"策略层 · {doc.get('campaign_id') or root}")
+    print(f"  决策={summ.get('decision')}  行动={summ.get('actions_total', 0)}"
+          f"（proposed {summ.get('proposed', 0)} / blocked {summ.get('blocked', 0)}）")
+    if summ.get("stop_reasons"):
+        print("  停止原因：" + ", ".join(str(x) for x in summ["stop_reasons"]))
+    for item in (doc.get("actions") or []):
+        extra = f"  blocked={item.get('blocked_reason')}" if item.get("blocked_reason") else ""
+        print(f"  [{item.get('state')}] {item.get('score')}  {item.get('kind')}  "
+              f"{item.get('title')}  target={item.get('target') or '-'} "
+              f"finding={(item.get('finding_ids') or ['-'])[0]}{extra}")
+    return 0
+
+
+def cmd_strategy_plan(ctx: Ctx, args: argparse.Namespace) -> int:
+    """策略层 → 不可执行 redteam 计划草案。"""
+    import json as _json
+    root = os.path.abspath(os.path.expanduser(args.campaign_dir))
+    if not os.path.isdir(root):
+        print(_c(f"[!] 案件目录不存在：{root}", "31"), file=sys.stderr)
+        return 2
+    try:
+        strategy_doc = strategymod.build_from_campaign_dir(root)
+        draft = strategyplanmod.build_draft(
+            strategy_doc, target=args.target or "", plan_id=args.plan_id or "")
+    except strategyplanmod.StrategyPlanError as exc:
+        print(_c(f"[!] {exc}", "31"), file=sys.stderr)
+        return 2
+    if args.out:
+        from . import campaign as campmod
+        out = os.path.abspath(os.path.expanduser(args.out))
+        if os.path.islink(out):
+            print(_c("[!] 输出路径是符号链接，拒绝写入", "31"), file=sys.stderr)
+            return 2
+        campmod._atomic_write(out, campmod._dumps(draft))
+        print(strategyplanmod.format_summary(draft))
+        print(f"已写入 {out}")
+    else:
+        print(_json.dumps(draft, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+def cmd_strategy_check(ctx: Ctx, args: argparse.Namespace) -> int:
+    """策略队列 ↔ 已签 redteam plan 阶段对齐检查。"""
+    import json as _json
+    root = os.path.abspath(os.path.expanduser(args.campaign_dir))
+    if not os.path.isdir(root):
+        print(_c(f"[!] 案件目录不存在：{root}", "31"), file=sys.stderr)
+        return 2
+    try:
+        strategy_doc = strategymod.build_from_campaign_dir(root)
+        plan = redteammod.load_plan(args.redteam_plan)
+        align = strategyplanmod.align_plan_with_strategy(strategy_doc, plan["doc"])
+    except (strategyplanmod.StrategyPlanError, redteammod.RedteamError) as exc:
+        print(_c(f"[!] {exc}", "31"), file=sys.stderr)
+        return 2
+    if args.out:
+        from . import campaign as campmod
+        out = os.path.abspath(os.path.expanduser(args.out))
+        if os.path.islink(out):
+            print(_c("[!] 输出路径是符号链接，拒绝写入", "31"), file=sys.stderr)
+            return 2
+        campmod._atomic_write(out, campmod._dumps(align))
+    if args.json:
+        print(_json.dumps(align, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(strategyplanmod.format_summary(align))
+        if align.get("missing_phases"):
+            print("缺失阶段：" + ", ".join(align["missing_phases"]))
+    return 0
+
+
+def cmd_redteam_seal(ctx: Ctx, args: argparse.Namespace) -> int:
+    """校验并封印已补全的 redteam plan（可写回 --out）。"""
+    import json as _json
+    src = os.path.abspath(os.path.expanduser(args.plan_file))
+    if os.path.islink(src) or not os.path.isfile(src):
+        print(_c(f"[!] plan 不是普通文件：{src}", "31"), file=sys.stderr)
+        return 2
+    if os.lstat(src).st_nlink > 1:
+        print(_c("[!] plan 拒绝硬链接别名", "31"), file=sys.stderr)
+        return 2
+    try:
+        with open(src, "r", encoding="utf-8") as fh:
+            doc = _json.load(fh)
+        sealed = redteammod.seal_plan_checked(doc)
+    except (OSError, ValueError, redteammod.RedteamError) as exc:
+        print(_c(f"[!] {exc}", "31"), file=sys.stderr)
+        return 2
+    if args.out:
+        from . import campaign as campmod
+        out = os.path.abspath(os.path.expanduser(args.out))
+        if os.path.islink(out):
+            print(_c("[!] 输出路径是符号链接，拒绝写入", "31"), file=sys.stderr)
+            return 2
+        campmod._atomic_write(out, campmod._dumps(sealed))
+        print(f"已封印 {out}  plan_sha256={sealed['plan_sha256']}")
+    else:
+        print(_json.dumps(sealed, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+def cmd_autopilot(ctx: Ctx, args: argparse.Namespace) -> int:
+    """策略自动规划执行控制器（默认 dry-run；--execute 才会启动新一轮 campaign）。"""
+    import json as _json
+    try:
+        state = autopilotmod.run_autopilot(
+            ctx, campaign_dir=args.campaign_dir,
+            profile_path=args.lab_profile,
+            max_rounds=args.max_rounds,
+            execute=bool(args.execute),
+            resume=bool(args.resume),
+            budget_seconds=int(args.campaign_budget_seconds),
+            timeout=int(getattr(args, "timeout", 60) or 60),
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(_c(f"[!] {exc}", "31"), file=sys.stderr)
+        return 2
+    if args.json:
+        print(_json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(f"autopilot · status={state.get('status')} · stop={state.get('stop_reason') or '-'}")
+        for rec in state.get("rounds") or []:
+            print(f"  round {rec.get('round')}: status={rec.get('status')} "
+                  f"req={rec.get('required_phases')} plan={rec.get('plan_id') or '-'} "
+                  f"campaign={rec.get('campaign_dir') or '-'}"
+                  + (f" error={rec.get('error')}" if rec.get("error") else ""))
+    return 0 if state.get("status") in ("planned", "completed") else 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="kara",
@@ -923,8 +1106,28 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("scan", help="扫描（-m strike 为深度验证）")
-    p.add_argument("-t", "--targets", nargs="+", required=True, help="目标（域名 / IP / URL）")
+    p.add_argument("-t", "--targets", nargs="+", default=None, help="目标（域名 / IP / URL）")
     p.add_argument("-m", "--mode", default="all", choices=list(sc.MODES), help="扫描模式")
+    p.add_argument("--workflow", default="", choices=["", "campaign"],
+                   help="工作流：省略=旧单轮扫描；campaign=案件编排（intake→…→report）")
+    p.add_argument("--profile", default="", choices=["", "default", "local-lab", "redteam-lab"],
+                   help="仅 campaign：default 只读；local-lab receipt；redteam-lab 已签计划真执行")
+    p.add_argument("--scope", default="", metavar="FILE",
+                   help="仅 campaign：kara.scope/v1、kara.asset-scope/v1 JSON 或已有 campaign 目录")
+    p.add_argument("--cookie-map", default="", metavar="FILE",
+                   help="按目标注入登录态 Cookie 的 JSON（host/后缀/首标签 -> Cookie；经 KARA_COOKIE 传给引擎，不落日志）")
+    p.add_argument("--resume", default="", metavar="DIR",
+                   help="仅 campaign：从第一未完成阶段恢复案件目录")
+    p.add_argument("--campaign-budget-seconds", type=int, default=None, metavar="N",
+                   help="仅 campaign：wall_seconds 预算（覆盖 scope.budget）")
+    p.add_argument("--lab-plan", default="", metavar="FILE",
+                   help="仅 campaign/local-lab：kara.lab-plan/v1 loopback 靶场计划")
+    p.add_argument("--redteam-plan", default="", metavar="FILE",
+                   help="仅 campaign/redteam-lab：kara.redteam-plan/v1 隔离靶场真执行计划")
+    p.add_argument("--observed-bundle", default="", metavar="FILE",
+                   help="仅 campaign：只读导入 Kara observed-target ZIP 运行包")
+    p.add_argument("--progress", default="auto", choices=["auto", "ascii", "plain", "off"],
+                   help="仅 campaign：实时进度（auto=TTY 时 ASCII 动画；ascii/plain 强制；off 关闭）")
     p.add_argument("--scheme", default="auto", choices=["auto", "http", "https", "raw"],
                    help="url 类模式的协议：auto 先握手判定（默认）")
     p.add_argument("--ports", default="", help="strike：top100/full/80,443；brute：22,3306,6379")
@@ -994,6 +1197,46 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-public", action="store_true")
     p.set_defaults(func=cmd_verify)
 
+    p = sub.add_parser("strategy", help="策略层：从案件目录重算下一步行动队列（离线、只读）")
+    p.add_argument("campaign_dir", metavar="DIR", help="campaign 案件目录")
+    p.add_argument("--json", action="store_true", help="输出完整 kara.strategy/v1 JSON")
+    p.add_argument("--write", action="store_true", help="把重算结果原子写入 <DIR>/strategy.json")
+    p.add_argument("--max-actions", type=int, default=20, help="最多输出多少条行动（默认 20）")
+    p.set_defaults(func=cmd_strategy)
+
+    p = sub.add_parser("strategy-plan", help="策略层 → redteam 计划草案（不可执行，需人工补全后封印）")
+    p.add_argument("campaign_dir", metavar="DIR", help="campaign 案件目录")
+    p.add_argument("--target", default="", help="隔离 HTTP(S) 目标（默认取策略/案件中的 loopback 目标）")
+    p.add_argument("--plan-id", default="", help="草案 plan_id（默认 lab-draft-<hash>）")
+    p.add_argument("--out", default="", metavar="FILE", help="写入草案文件（不指定则打印 JSON）")
+    p.set_defaults(func=cmd_strategy_plan)
+
+    p = sub.add_parser("strategy-check", help="检查策略队列与已签 redteam plan 的阶段对齐")
+    p.add_argument("campaign_dir", metavar="DIR", help="campaign 案件目录")
+    p.add_argument("--redteam-plan", required=True, metavar="FILE", help="kara.redteam-plan/v1 已签计划")
+    p.add_argument("--json", action="store_true", help="输出完整对齐 JSON")
+    p.add_argument("--out", default="", metavar="FILE", help="写入对齐结果文件")
+    p.set_defaults(func=cmd_strategy_check)
+
+    p = sub.add_parser("redteam-seal", help="校验并封印补全后的 redteam plan（生成 canonical plan_sha256）")
+    p.add_argument("plan_file", metavar="FILE", help="待封印的 kara.redteam-plan/v1 JSON（可无 plan_sha256）")
+    p.add_argument("--out", default="", metavar="FILE", help="写入已签计划（不指定则打印 JSON）")
+    p.set_defaults(func=cmd_redteam_seal)
+
+    p = sub.add_parser("autopilot", help="策略自动规划执行：自动补全并封印 redteam plan，可选执行多轮")
+    p.add_argument("campaign_dir", metavar="DIR", help="起始 campaign 案件目录")
+    p.add_argument("--lab-profile", required=True, metavar="FILE",
+                   help="redteam 能力画像（kara.redteam-lab-profile/v1）")
+    p.add_argument("--max-rounds", type=int, default=1, metavar="N",
+                   help="最多自动规划/执行轮次（默认 1）")
+    p.add_argument("--execute", action="store_true",
+                   help="真正执行自动生成计划（默认 dry-run，只生成已签计划）")
+    p.add_argument("--resume", action="store_true", help="从 autopilot-state.json 继续")
+    p.add_argument("--campaign-budget-seconds", type=int, default=240, metavar="N",
+                   help="每轮后续 campaign 的 wall_seconds 预算（默认 240）")
+    p.add_argument("--json", action="store_true", help="输出完整 autopilot 状态 JSON")
+    p.set_defaults(func=cmd_autopilot)
+
     cli_extra.add_subparsers(sub)
 
     ap.set_defaults(func=cmd_status)
@@ -1016,7 +1259,12 @@ def _force_utf8_stdout() -> None:
 
 def main(argv: Optional[List[str]] = None) -> int:
     _force_utf8_stdout()
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if (getattr(args, "cmd", "") == "scan"
+            and getattr(args, "workflow", "") != "campaign"
+            and not getattr(args, "targets", None)):
+        parser.error("the following arguments are required: -t/--targets")
     ctx = Ctx(args)
     try:
         return args.func(ctx, args) or 0

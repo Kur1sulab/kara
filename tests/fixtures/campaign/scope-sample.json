@@ -1,0 +1,9 @@
+{
+  "schema": "kara.scope/v1",
+  "profile": "default",
+  "data_nature": "synthetic_lab",
+  "targets": ["127.0.0.1:18099", "127.0.0.1:18098"],
+  "budget": {"wall_seconds": 120},
+  "generated_at": "2026-12-22T00:00:00Z",
+  "note": "local scope fixture; synthetic_lab only"
+}

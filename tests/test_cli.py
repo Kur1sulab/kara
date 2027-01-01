@@ -62,8 +62,10 @@ class TestCommandSurface(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             code, out, _ = run("--db", os.path.join(d, "v.db"))
             self.assertEqual(code, 0)
+            self.assertIn(cli.KARA_LOGO[0].rstrip(), out)
             self.assertIn("空境", out)
             self.assertIn("kara scan", out)
+            self.assertNotIn("\033[", out)
 
 
 class TestTargetPatch(unittest.TestCase):

@@ -21,3 +21,7 @@ engine-go/sweep
 
 # v2 demo 输出，不入库
 .demo-v2/
+
+# redteam-lab fixture 构建产物（按 fixture README 现场编译/下载）
+tests/fixtures/redteam_lab_go/bin/
+tests/fixtures/vulhub_shellshock/bash-4.3.tar.gz

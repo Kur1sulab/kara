@@ -42,9 +42,11 @@ ARTIFACT = "replay.json"
 class EngineProber:
     """把一条探测请求交给引擎执行，返回 {status, headers, body, url, error}。"""
 
-    def __init__(self, engine: str, timeout: int = 10, workdir: str = ""):
+    def __init__(self, engine: str, timeout: int = 10, workdir: str = "",
+                 follow_redirects: bool = True):
         self.engine = engine or ""
         self.timeout = max(1, int(timeout or 10))
+        self.follow_redirects = bool(follow_redirects)
         self.calls = 0                 # 给 CLI 报「这次一共打了几枪」
         self.failures = 0
         self._dir = workdir or tempfile.mkdtemp(prefix="kara-probe-")
@@ -88,6 +90,8 @@ class EngineProber:
         out = os.path.join(self._dir, f"p{self.calls:04d}")
         argv: List[str] = [self.engine, REPLAY_ARG, "-u", url, "-m", method,
                            "-o", out, "--timeout", str(self.timeout)]
+        if not self.follow_redirects:
+            argv.append("--no-redirect")
         if body:
             argv += ["--data", body]
         for k, v in dict(headers).items():
@@ -95,7 +99,7 @@ class EngineProber:
 
         try:
             proc = subprocess.run(argv, capture_output=True, text=True,
-                                  timeout=self.timeout + 15)
+                                  timeout=self.timeout + 15, cwd=self._dir)
         except subprocess.TimeoutExpired:
             self.failures += 1
             return {"status": 0, "error": f"引擎超时（>{self.timeout + 15}s）"}

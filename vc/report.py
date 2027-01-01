@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -131,10 +132,205 @@ def _fence(text: str) -> str:
     return text.replace("```", "'''")
 
 
+def campaign_section(campaign: Dict[str, Any]) -> List[str]:
+    """案件报告区段：阶段表 + 独立对账计数 + 攻击路径 + quarantine + receipt。
+
+    所有数字都来自 campaign["counts"]（调用方从 state/events/findings/manifest
+    重算后传入），这里不做任何算术。旧 render() 不传 campaign 时完全不走这里。
+    """
+    L: List[str] = []
+    a = L.append
+    a("## 案件编排")
+    a("")
+    a(f"- 案件 ID：`{campaign.get('campaign_id') or ''}`")
+    a(f"- Profile：`{campaign.get('profile') or ''}`")
+    a(f"- 数据性质 data_nature：`{campaign.get('data_nature') or ''}`")
+    targets = list(campaign.get("targets") or [])
+    a(f"- 目标（{len(targets)}）：" + "、".join(f"`{t}`" for t in targets))
+    budget = json.dumps(campaign.get("budget") or {}, ensure_ascii=False, sort_keys=True)
+    a(f"- 预算：`{budget}`")
+    a(f"- 当前阶段：`{campaign.get('stage') or ''}`　状态：`{campaign.get('status') or ''}`"
+      f"　停止原因：`{campaign.get('stop_reason') or '-'}`")
+    a("")
+    a("| 阶段 | 状态 | 原因 |")
+    a("|---|---|---|")
+    for s in campaign.get("stages") or []:
+        reason = str(s.get("reason") or "").replace("|", "/")
+        a(f"| {s.get('stage')} | {s.get('status')} | {reason} |")
+    a("")
+
+    counts = campaign.get("counts") or {}
+    blob = json.dumps(counts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    a("## 计数对账")
+    a("")
+    a(f"<!-- kara-campaign-counts: {blob} -->")
+    a("")
+    stages = counts.get("stages") or {}
+    a("- 阶段状态：" + " / ".join(f"{k} {v}" for k, v in stages.items()))
+    events = counts.get("events") or {}
+    kinds = " / ".join(f"{k} {v}" for k, v in (events.get("by_kind") or {}).items()) or "-"
+    a(f"- 事件：{events.get('total', 0)} 条（{kinds}）")
+    for label, key in (("发现", "findings"), ("Run", "runs")):
+        bucket = counts.get(key) or {}
+        states = " / ".join(f"{name} {bucket.get(name, 0)}"
+                            for name in bucket if name != "total")
+        a(f"- {label}：{bucket.get('total', 0)} 条（{states}）")
+    manifest = counts.get("manifest") or {}
+    a(f"- 证据清单：checked {manifest.get('checked', 0)} / verified "
+      f"{manifest.get('verified_count', 0)} / failed {manifest.get('failed_count', 0)}"
+      f" / ok `{manifest.get('ok')}`")
+    paths = counts.get("paths") or {}
+    a(f"- 攻击路径：confirmed {paths.get('confirmed_paths', 0)} / inferred "
+      f"{paths.get('inferred_paths', 0)} / dead_ends {paths.get('dead_ends', 0)}"
+      f" / truncated `{paths.get('truncated')}`")
+    a(f"- quarantine 事件：{counts.get('quarantine', 0)} 条")
+    a("")
+    fcounts = counts.get("findings") or {}
+    if not fcounts.get("total"):
+        a("> **0 命中 ≠ 目标安全**：0 命中不是「不存在漏洞」的证据。"
+          "被拦 / 超时 / 未验证的 run 见上表；空结果不得写成安全。")
+        a("")
+    blocked_runs = (counts.get("runs") or {}).get("blocked", 0)
+    blocked_findings = (counts.get("findings") or {}).get("blocked", 0)
+    if blocked_runs or blocked_findings:
+        a(f"- **被 WAF 拦**：run {blocked_runs} 个 / finding {blocked_findings} 条"
+          " —— 被拦 ≠ 不存在，不能写成未发现或安全。")
+        a("")
+
+    graph = campaign.get("attack_paths") or {}
+    confirmed = graph.get("confirmed_paths") or []
+    inferred = graph.get("inferred_paths") or []
+    dead = graph.get("dead_ends") or []
+    a("## 攻击路径")
+    a("")
+    a(f"- 已确认路径（每条边必须带 evidence_id）：{len(confirmed)} 条")
+    for item in confirmed[:20]:
+        edge = (item.get("edges") or [{}])[0]
+        a(f"  - `{item.get('path_id')}` {item.get('title') or item.get('finding_id') or '-'}"
+          f"　state={item.get('state')}　evidence_id=`{edge.get('evidence_id') or ''}`")
+    a(f"- 推断路径（未确认 / 缺证据）：{len(inferred)} 条")
+    for item in inferred[:20]:
+        a(f"  - `{item.get('path_id')}` {item.get('title') or item.get('finding_id') or item.get('target') or '-'}"
+          f"　state={item.get('state')}　reason={item.get('reason') or '-'}")
+    a(f"- 死胡同（refuted / blocked / error / interrupted）：{len(dead)} 条")
+    for item in dead[:20]:
+        a(f"  - `{item.get('path_id')}` {item.get('target') or item.get('finding_id') or '-'}"
+          f"　state={item.get('state')}　reason={item.get('reason') or '-'}")
+    a("")
+
+    strategy = campaign.get("strategy") or {}
+    if isinstance(strategy, dict) and strategy.get("schema"):
+        a("## 策略队列（下一步）")
+        a("")
+        ssumm = strategy.get("summary") or {}
+        a(f"- 决策：`{ssumm.get('decision') or '-'}`　行动：{ssumm.get('actions_total', 0)} 条"
+          f"（proposed {ssumm.get('proposed', 0)} / blocked {ssumm.get('blocked', 0)}）"
+          f"　停止原因：`{', '.join(ssumm.get('stop_reasons') or []) or '-'}`")
+        align = campaign.get("strategy_plan_alignment")
+        if isinstance(align, dict) and align.get("schema"):
+            a(f"- 策略↔已签计划对齐：`aligned={align.get('aligned')}`"
+              f"　覆盖率 {align.get('coverage_ratio')}"
+              f"　必需阶段：{', '.join(align.get('required_phases') or []) or '无'}"
+              f"　缺失阶段：{', '.join(align.get('missing_phases') or []) or '无'}")
+        auth = strategy.get("auth_context")
+        if isinstance(auth, dict):
+            a(f"- 登录态覆盖：`{auth.get('status') or '-'}`　缺失目标："
+              + ("、".join(f"`{t}`" for t in (auth.get("missing_targets") or [])) or "无"))
+        actions = strategy.get("actions") or []
+        if not actions:
+            a("- 无可执行行动（无事实依据不生成动作）。")
+        else:
+            for item in actions[:12]:
+                if not isinstance(item, dict):
+                    continue
+                a(f"- `{item.get('state')}` 分数 {item.get('score')}　`{item.get('kind')}`"
+                  f"　{item.get('title') or '-'}"
+                  f"　target=`{item.get('target') or '-'}`"
+                  f"　finding=`{(item.get('finding_ids') or ['-'])[0]}`")
+                if item.get("blocked_reason"):
+                    a(f"  - 阻塞：`{item.get('blocked_reason')}`")
+                if item.get("why"):
+                    a(f"  - 依据：{str(item.get('why'))[:200]}")
+                if item.get("expected_evidence"):
+                    a(f"  - 预期证据：{item.get('expected_evidence')}")
+        a("")
+
+    runs = campaign.get("runs") or []
+    a("## Run 状态")
+    a("")
+    if not runs:
+        a("- 无 run 记录")
+    else:
+        a("| Target | Scan 状态 | 验证状态 | 原因 |")
+        a("|---|---|---|---|")
+        for r in runs:
+            reason = str(r.get("reason") or "").replace("|", "/")
+            a(f"| {r.get('target') or '-'} | {r.get('scan_status') or '-'} | "
+              f"{r.get('state') or '-'} | {reason} |")
+    a("")
+
+    quarantine = campaign.get("quarantine") or []
+    a("## Quarantine（目标返回的过程性内容，只记录不执行）")
+    a("")
+    if not quarantine:
+        a("- 无")
+    else:
+        for ev in quarantine[:50]:
+            excerpt = str(ev.get("excerpt") or "").replace("\n", " ")[:200]
+            a(f"- field=`{ev.get('field') or '-'}` path=`{ev.get('path') or '-'}`：{excerpt}")
+    a("")
+
+    lab = campaign.get("lab_post") or {}
+    a("## 实验室 Receipt")
+    a("")
+    a(f"- lab-post：`{lab.get('status') or '-'}`　原因：`{lab.get('reason') or '-'}`")
+    lab_metrics_raw = lab.get("metrics")
+    lab_metrics: Dict[str, Any] = lab_metrics_raw if isinstance(lab_metrics_raw, dict) else {}
+    redteam_raw = campaign.get("redteam")
+    redteam: Dict[str, Any] = redteam_raw if isinstance(redteam_raw, dict) else {}
+    if lab_metrics.get("redteam_plan"):
+        a("### 红队靶场真实执行")
+        a("")
+        a(f"- 模式：`redteam-lab`　计划：`{lab_metrics.get('plan_id') or redteam.get('plan_id') or '-'}`"
+          f"　executed：`{redteam.get('executed', lab_metrics.get('executed', False))}`")
+        sessions_raw = redteam.get("sessions")
+        sessions: List[Any] = sessions_raw if isinstance(sessions_raw, list) else []
+        a(f"- 会话：`{len(sessions)}` 个")
+        for sess in sessions[:20]:
+            if isinstance(sess, dict):
+                a(f"  - `{sess.get('session_id')}` role={sess.get('role')} host={sess.get('host')}"
+                  f" uid={sess.get('uid')} gen={sess.get('generation')}")
+        phases_raw = redteam.get("phases")
+        phases: List[Any] = phases_raw if isinstance(phases_raw, list) else []
+        for item in phases:
+            if isinstance(item, dict):
+                a(f"- 阶段 `{item.get('name')}`：`{item.get('status')}`")
+        rb_raw = redteam.get("rollback_details")
+        rb: Dict[str, Any] = rb_raw if isinstance(rb_raw, dict) else {}
+        if redteam.get("rollback_verified"):
+            removed_raw = rb.get("removed")
+            removed: List[Any] = removed_raw if isinstance(removed_raw, list) else []
+            a(f"- 回滚：`verified`，已删除并逐项验证消失 `{len(removed)}` 个靶机文件。")
+        a("- 证据：`evidence/redteam-results.json`（隔离 synthetic_lab 靶场，非业务系统数据）。")
+    elif lab_metrics.get("lab_plan"):
+        a("### 本地隔离靶场计划")
+        a("")
+        a(f"- 模式：`local-lab`　计划：`{lab_metrics.get('plan_id') or '-'}`"
+          f"　步骤：`{lab_metrics.get('steps', '-')}`　findings：`{lab_metrics.get('findings', '-')}`")
+        a(f"- 证据：`{lab_metrics.get('results') or 'evidence/lab-results.json'}`"
+          "（loopback synthetic_lab，不跟随重定向）")
+    else:
+        a("- 默认 profile 不导入后渗透 receipt；实验室 receipt 只作为 synthetic_lab 证据展示，"
+          "不代表真实目标上的执行结果。")
+    a("")
+    return L
+
+
 def render(rows: Iterable[Dict[str, Any]], *, title: str = "空境 Kara 扫描报告",
            target: str = "", mode: str = "", engine: str = "", db: str = "",
            started: Optional[str] = None, elapsed: Optional[float] = None,
-           stats: Optional[Dict[str, Any]] = None, notes: Optional[List[str]] = None) -> str:
+           stats: Optional[Dict[str, Any]] = None, notes: Optional[List[str]] = None,
+           campaign: Optional[Dict[str, Any]] = None) -> str:
     rows = [dict(r) for r in rows]
     rows.sort(key=lambda r: (SEV_ORDER.index(r.get("sev") or "info")
                              if (r.get("sev") or "info") in SEV_ORDER else 9,
@@ -178,6 +374,9 @@ def render(rows: Iterable[Dict[str, Any]], *, title: str = "空境 Kara 扫描�
         for n in notes:
             a(f"- {n}")
         a("")
+
+    if campaign:
+        L.extend(campaign_section(campaign))
 
     a("## 漏洞明细")
     a("")

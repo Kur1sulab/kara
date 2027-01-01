@@ -3,6 +3,101 @@
 版本号按 [语义化版本](https://semver.org/lang/zh-CN/)：修 bug 走 patch，加能力走 minor，
 输出格式或数据库结构不兼容才走 major。
 
+## 1.24.0 — 2026-12-25
+
+### 新增 · 策略自动规划执行闭环（autopilot）
+
+- 新增 `kara.redteam-lab-profile/v1` 能力画像：描述隔离靶场的 initial_access/c2/privilege/lateral/persistence/collection 能力；`load_lab_profile()` 拒绝 symlink/硬链接/非隔离目标。
+- `strategy_plan.build_plan_from_strategy()`：按策略必需阶段 + profile 能力自动补全并封印 redteam plan；根据 `from_session` / `persistence.sessions` 自动追溯前置阶段（如 persistence 自动带出 privilege + lateral），collection 仅保留已产出会话的项；缺能力/会话 fail-closed。
+- 新增 `vc/autopilot.py` + CLI `kara autopilot <campaign_dir> --lab-profile FILE [--max-rounds N] [--execute] [--resume]`：
+  - dry-run 只生成并封印计划，不执行；
+  - `--execute` 调用标准 `campaign_runner.run_campaign` 执行新一轮，再读取新案件策略继续多轮；
+  - 状态写 `autopilot-state.json`，记录每轮 required_phases/plan/campaign_dir/exit_code；支持 `--resume`；
+  - 无阶段可规划 → `completed / no_mapped_phases`；缺能力 → `blocked`；后续案件失败 → `error`。
+- 新增 fixture：`tests/fixtures/redteam_lab/lab-profile.json`、`plan-initial-only.json`；`tests/test_autopilot.py` 5 用例。
+- 真实验证：从 redteam_lab 半程案件（初始访问+采集，2 verified）出发，`autopilot --execute --resume --max-rounds 3`：
+  - round 1 自动规划 `privilege_escalation + lateral_movement`（plan `lab-auto-9e9b3f01d2`）并执行 → 4 verified，rollback 通过；
+  - round 2 自动规划 `persistence`（自动回溯包含 privilege+lateral，plan `lab-auto-745bcdae56`）并执行 → 5 verified，rollback 通过；
+  - round 3 检测 `no_mapped_phases` → `completed`。
+- 门禁：**500 passed, 182 subtests**；offline/zero-deps 通过；`git diff --check` 干净。
+
+## 1.23.0 — 2026-12-25
+
+### 新增 · 策略→计划草案→对齐/封印门
+
+- 新增 `vc/strategy_plan.py`：
+  - `build_draft(strategy_doc)` 把策略队列中的可映射动作转成 `kara.redteam-plan-draft/v1`，草案永远 `executable=false`，每步带 `phase/strategy_action_id/candidate_kinds/required_inputs/expected_evidence`，要求人工补全后再封印。
+  - 只接受 loopback/private HTTP(S) 隔离目标；公共目标/无可映射动作/非法 plan_id 直接拒绝。
+  - `load_draft()` 拒绝符号链接、硬链接、schema 不符、`executable!=false`。
+  - `align_plan_with_strategy()` 生成 `kara.strategy-plan-alignment/v1`：必需阶段、已覆盖阶段、缺失阶段、额外阶段、覆盖率、aligned。
+- `redteam.seal_plan_checked()`：校验 schema/data_nature/source/plan_id/字段与隔离目标后生成 canonical `plan_sha256`（与既有 DVWA 计划回环一致：`01c5edf5…b10`）。
+- Campaign 接线：报告生成前重算策略后，对 redteam plan 写入 `strategy-plan-alignment.json` + `strategy_plan_alignment` 事件，报告「策略队列」内显示 aligned/覆盖率/缺失阶段。
+- CLI 新增：
+  - `kara strategy-plan <campaign_dir> [--target URL] [--plan-id ID] [--out FILE]`
+  - `kara strategy-check <campaign_dir> --redteam-plan FILE [--json] [--out FILE]`
+  - `kara redteam-seal <plan.json> [--out FILE]`
+- 真实验证：
+  - DVWA upload 案件：策略 3 条 → 草案 2 步（privilege_escalation、lateral_movement，均 needs_operator_input，executable=false）；与已签 upload plan 对齐结果 `aligned=false, coverage=0.0, missing=[privilege_escalation, lateral_movement], extra=[initial_access, collection]`；报告同步显示。
+  - `redteam-seal` 对去除 hash 的 DVWA plan 重封，得到与原计划相同 `plan_sha256`。
+- 门禁：**495 passed, 182 subtests**；offline/zero-deps 通过；`git diff --check` 干净。
+
+## 1.22.0 — 2026-12-25
+
+### 新增 · 策略层（`kara.strategy/v1`）
+
+- 新增 `vc/strategy.py`（纯标准库、无网络、确定性）：把 findings、攻击路径、登录态覆盖和预算状态转成有依据、有评分、有阻塞原因、有预期证据和停止条件的下一步行动队列。
+- 行动目录覆盖：初始访问、提权、横向、持久化、采集、上传 webshell、SQLi、SSRF、RCE、反序列化、CVE、访问控制、认证、敏感暴露；按 `uncertain`（确认型）与 `verified`（纵深型）分别生成动作，已由下游 verified finding 证明完成的动作自动去重。
+- 认证门控：需要登录态的动作只有在 `auth_context.covered_targets` 覆盖该目标时才 `proposed`，否则 `blocked/reason=missing_auth_context`；预算耗尽时顶层 `decision=blocked` + `budget_exhausted`。
+- 案件接线：`_stage_graph` 计算并写 `strategy.json` + `strategy` 事件；`_stage_report` 在脱敏报告前重算一次，报告新增「策略队列（下一步）」小节（decision、proposed/blocked、top action、why、预期证据、阻塞原因）。
+- CLI：新增 `kara strategy <campaign_dir> [--json] [--write] [--max-actions N]`，离线重算；`--write` 原子写回策略文件。
+- 实测：
+  - DVWA upload redteam 案件：2 verified findings → 策略队列 3 条（`privilege_escalation_probe` 79.0、`lateral_discovery` 76.0、`evidence_consolidation` 58.0），rollback 后 uploads 目录只剩原始 `dvwa_email.png`。
+  - 已有 SUID find 案件离线重算：5 verified findings → 3 条下游/收口动作（重复提权/横向动作已抑制）。
+- 门禁：**489 passed, 182 subtests**；offline/zero-deps 通过；`git diff --check` 干净。
+
+## 1.21.0 — 2026-12-25
+
+### 新增 · SUID 两条实跑链 + 登录态 Cookie 注入
+
+- `redteam-lab` 容器补 `SUID /usr/bin/find`，`redteam-lab-go` 补 `SUID /usr/bin/env`；新增 sealed 计划 `tests/fixtures/redteam_lab/plan-suid-find.json`、`tests/fixtures/redteam_lab_go/plan-suid-argv.json`。
+- 修复 SUID 提权会话掉权：Go agent 启动时若 euid=0 且 ruid!=0，调用 `setgid(0)+setuid(0)`；Python agent 增加 `_normalize_euid_root()`，把 real/effective/saved UID 落到 0，避免 `/bin/sh` 子进程掉回原用户。
+- 真实 Docker 实跑：
+  - `suid-find`：6 阶段 6 verified、5 findings verified、rollback 7 artifacts 删除校验通过；
+  - `suid-argv`：6 阶段 6 verified、5 findings verified、rollback 通过（`SUID env bash -p` 保留 euid 后由 Go agent 提实 UID）。
+- `scan` / `campaign` 新增 `--cookie-map FILE`：JSON 键支持完整主机、域名后缀或首标签（如 `yx` 匹配 `yx.qianhaipower.com`），按目标选择 Cookie 并通过环境变量 `KARA_COOKIE` 注入引擎；不进入 argv、不写日志值（只记匹配字节数），带 CRLF/空值/超 16KB 校验。
+- 新增 `tests/test_cookie_map.py`（6 用例，含真实子进程 env 注入、日志不泄 Cookie、案件 auth_context 覆盖摘要验证）；`_stage_intake` 在提供 cookie-map 时追加 `auth_context` 事件（covered/missing/status/expires_at，无 Cookie 值）。
+- 门禁：**482 passed, 182 subtests**；offline/zero-deps 通过；`git diff --check` 干净。
+
+## 1.20.0 — 2026-12-24
+
+### 新增 · Campaign 实时 ASCII 进度动画
+
+- 新增 `vc/ascii_progress.py`（纯标准库）：15 行实时面板，6 个 campaign 阶段逐行显示状态/耗时，当前环节显示 2 行 ASCII 运行动画。
+- 事件驱动、实时同步：`CampaignRunner` 在 stage_start/stage_end 回调真实状态；`run_lab_plan` 发出 lab_step_start/lab_step_end；`run_redteam_plan` 发出 initial_access → privilege_escalation → lateral_movement → persistence → collection → rollback 的 phase_start/phase_end；面板 chain 行展示完整环节链与状态。
+- 每个环节独立 ASCII 动画：intake/recon/validate/graph/report、redteam 六环节与 local-lab 各步骤均有不同帧；纯 ASCII 字符（中文字段仅作说明）。
+- CLI 新增 `scan --workflow campaign --progress auto|ascii|plain|off`：`auto` 仅在 stderr 为 TTY 时启用（不污染管道/日志）；`ascii` 强制面板；`plain` 输出逐条同步事件；`off` 静默。
+- 真实 DVWA 上传-redteam 案件中验证：伪 TTY 捕获到 KARA LIVE 面板、ANSI 清行刷新 105 次、完整 chain 初始访问→权限提升→横向移动→持久化→采集→回滚；真实案件仍 2 verified、rollback verified、远端 webshell 被删除。
+
+## 1.19.0 — 2026-12-24
+
+### 新增 · redteam-lab 文件上传 webshell 初始访问
+
+- `kara.redteam-plan/v1` 的 `initial_access.kind` 新增 `http-file-upload`：经 Go `replay` 引擎发送 `multipart/form-data` 上传文件，再通过 `shell_url` + `command_param` 触发远端执行并注册 C2 会话；支持 `command_location=query/form`、`shell_method=GET/POST`。
+- 上传文件名、上传字段、shell URL、远端路径均校验并限制在 campaign scope（`shell_url` 同样受 targets 约束），`remote_path` 强制绝对路径；回滚时纳入 `artifacts` 按 `rm -f` + `test ! -e` 逐项验证。
+- redteam-lab 的 `EngineProber` 统一加 `follow_redirects=False`（3xx 不跟进），与 local-lab 保持同一 scope 边界。
+- 新增 DVWA low 上传 fixture plan `tests/fixtures/dvwa_lab/plan-upload.json`；真实 Docker 实跑：上传 `kara_upload_20261224.php` → `http://127.0.0.1:18091/hackable/uploads/...` 触发 C2 会话（uid=33 www-data）→ 3 条采集 → 停会话后远端 webshell 删除并校验消失。
+
+## 1.18.0 — 2026-12-23
+
+### 新增 · Campaign 案件编排与 redteam-lab 真实隔离靶场闭环
+
+- 新增 `kara scan --workflow campaign`：`intake → recon → validate → graph → lab-post → report`，支持 `--scope` / `--resume` / `--campaign-budget-seconds` / profile；案件目录落 `scope.json`、`state.json`、`events.jsonl`、`evidence/manifest.json`、`findings.json`、`attack-paths.json`、`report.md`，报告计数从产物独立重算。
+- 新增 `vc/campaign.py`、`vc/campaign_runner.py`、`vc/lab.py`、`vc/redteam.py`、`vc/redteam_agent.py`、`vc/receipts.py`、`vc/observed_bundle.py`；三层 validation 接入 `vc.verify.run_layers()`，保留 verified/refuted/uncertain/blocked/error。
+- 新增 `redteam-lab`：已签 `kara.redteam-plan/v1`（仅 `synthetic_lab` + loopback/私网）支持 HTTP 命令注入拿 C2 会话 → `sudo find` / `sudo-argv` 提权 → root 可读 token 横向 → cron beacon 杀会话后重启注册 → 后渗透采集 → 可验证回滚（逐文件 `rm -f` + `test ! -e`）。支持 query / form / header 三处注入位置、Go 静态 agent（`agent_kind=go`）与 Go agent `http-post` 横向请求，目标端无需 Python。C2 为进程内本地 HTTP 轮询服务，exploit 请求经 Go 引擎 replay；token 全程脱敏。
+- 默认 profile 行为不变：不导入后渗透 receipt；`local-lab` receipt 仍只读、`executed=false`；`redteam-lab` 必须显式提供原始已签计划，拒绝公网目标与 scope 外目标。
+- 新增多套 Docker 靶场 fixture：Python 双节点 `tests/fixtures/redteam_lab/`；无 Python 双节点 Go 变体 `tests/fixtures/redteam_lab_go/`；Vulhub Bash 4.3.0 Shellshock 衍生 `tests/fixtures/vulhub_shellshock/`；DVWA low 难度 `tests/fixtures/dvwa_lab/`。实跑证据：Python 与 Go 双节点各 5 verified findings、3 sessions、6 collection commands、rollback 7 个靶机文件逐项确认消失；Shellshock 与 DVWA 各 2 verified、3 collection，rollback verified。
+- 测试：Python `462 passed, 176 subtests`；Go 全包通过；`tools/check_offline.py` 违规 0。
+
 ## 1.17.0 — 2026-12-04
 
 ### 变更 · 报告改成纸本默认（屏幕与打印同一套纸色）

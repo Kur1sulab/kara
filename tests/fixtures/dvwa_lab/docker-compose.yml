@@ -1,0 +1,36 @@
+name: kara-dvwa-lab
+services:
+  dvwa:
+    build:
+      context: "${DVWA_SRC:?DVWA_SRC must point to a digininja/DVWA checkout}"
+      dockerfile: Dockerfile
+    image: kara-dvwa-lab:latest
+    container_name: kara-dvwa-lab
+    hostname: kara-dvwa
+    environment:
+      DB_SERVER: db
+      DEFAULT_SECURITY_LEVEL: low
+      DISABLE_AUTHENTICATION: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - "${KARA_AGENT_BIN:-../redteam_lab_go/bin/kara-agent-linux-arm64}:/opt/kara-agent:ro"
+    ports:
+      - "127.0.0.1:18091:80"
+    depends_on:
+      - db
+    networks:
+      - kara-dvwa-net
+  db:
+    image: docker.io/library/mariadb:10
+    container_name: kara-dvwa-db
+    environment:
+      MYSQL_ROOT_PASSWORD: dvwa
+      MYSQL_DATABASE: dvwa
+      MYSQL_USER: dvwa
+      MYSQL_PASSWORD: p@ssw0rd
+    networks:
+      - kara-dvwa-net
+networks:
+  kara-dvwa-net:
+    name: kara-dvwa-net

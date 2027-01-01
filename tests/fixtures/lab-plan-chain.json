@@ -1,0 +1,46 @@
+{
+  "data_nature": "synthetic_lab",
+  "plan_id": "lab-chain-20261222",
+  "schema": "kara.lab-plan/v1",
+  "source": "kara-lab-adapter",
+  "targets": [
+    "http://127.0.0.1:18099"
+  ],
+  "steps": [
+    {
+      "kind": "request",
+      "method": "GET",
+      "name": "首页基线",
+      "url": "http://127.0.0.1:18099/"
+    },
+    {
+      "kind": "login",
+      "mode": "form",
+      "name": "实验室登录",
+      "password": "Alice@2026",
+      "url": "http://127.0.0.1:18099/login",
+      "user": "alice"
+    },
+    {
+      "ids": [
+        "2",
+        "3"
+      ],
+      "kind": "idor",
+      "name": "订单越权",
+      "own": "1",
+      "param": "id",
+      "url": "http://127.0.0.1:18099/api/order?id={v}"
+    },
+    {
+      "body": "amount={v}",
+      "kind": "logic",
+      "method": "POST",
+      "name": "负数金额",
+      "normal": "1",
+      "param": "amount",
+      "url": "http://127.0.0.1:18099/api/price"
+    }
+  ],
+  "plan_sha256": "6d0585f8d4126f0117c0cb7edefffb7a5e4e4b0ae32da2a312e303934a02029a"
+}

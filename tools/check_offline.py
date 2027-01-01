@@ -71,6 +71,8 @@ BANNED_MODULES = {
 # 允许的例外：文件 → 模块。只为「对目标握手」开这一个口子，别的文件照样拦。
 ALLOW_MODULES = {
     "vc/cli.py": {"socket"},
+    # 仅由 redteam-lab 计划下发到隔离靶机运行的 payload；回连地址来自受签计划。
+    "vc/redteam_agent.py": {"urllib.request", "urllib.error"},
 }
 
 # ── B. 子进程外部下载器 ──────────────────────────────────────────────
